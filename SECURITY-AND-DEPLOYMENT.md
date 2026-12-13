@@ -4,6 +4,8 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 
 ## Before enabling access from phones, Android TV, or other PCs
 
+The administrator-account migration is being implemented against the [authentication migration plan](docs/ADMIN-AUTH-MIGRATION.md). The plan is not itself an implemented login system; keep network access disabled until its release gates pass.
+
 - [ ] Deploy behind HTTPS with a valid certificate. Do not send administrator keys or device tokens over plain HTTP on a network.
 - [ ] Replace the temporary shared administrator key with individual administrator accounts, strong password hashing, managed sessions, CSRF protection, and a documented recovery process before any network access.
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
