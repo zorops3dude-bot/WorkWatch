@@ -1,0 +1,168 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Keep the first milestone local-only. Configure a trusted HTTPS reverse proxy
+// before allowing connections from other devices on the company network.
+var databasePath = builder.Configuration["WorkWatch:DatabasePath"] ?? "workwatch.db";
+var adminKey = builder.Configuration["WorkWatch:AdminKey"];
+
+if (string.IsNullOrWhiteSpace(adminKey) || adminKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Set WorkWatch__AdminKey to a random secret of at least 32 characters before starting the server.");
+}
+
+var connectionString = new SqliteConnectionStringBuilder
+{
+    DataSource = databasePath
+}.ToString();
+
+await using (var connection = new SqliteConnection(connectionString))
+{
+    await connection.OpenAsync();
+    var command = connection.CreateCommand();
+    command.CommandText = """
+        CREATE TABLE IF NOT EXISTS Devices (
+            Id TEXT PRIMARY KEY,
+            DisplayName TEXT NOT NULL,
+            DeviceTokenHash TEXT NOT NULL,
+            CreatedUtc TEXT NOT NULL,
+            LastSeenUtc TEXT NULL
+        );
+        """;
+    await command.ExecuteNonQueryAsync();
+}
+
+var app = builder.Build();
+
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "WorkWatch",
+    milestone = "device-status",
+    status = "running"
+}));
+
+app.MapPost("/api/devices", async (HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+        return Results.Unauthorized();
+
+    var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
+    if (input is null || string.IsNullOrWhiteSpace(input.DisplayName))
+        return Results.BadRequest(new { error = "A device displayName is required." });
+
+    var displayName = input.DisplayName.Trim();
+    if (displayName.Length > 100)
+        return Results.BadRequest(new { error = "Display name must be 100 characters or fewer." });
+
+    var id = Guid.NewGuid().ToString("N");
+    var deviceToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceToken)));
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var insert = db.CreateCommand();
+    insert.CommandText = """
+        INSERT INTO Devices (Id, DisplayName, DeviceTokenHash, CreatedUtc, LastSeenUtc)
+        VALUES ($id, $name, $hash, $created, NULL);
+        """;
+    insert.Parameters.AddWithValue("$id", id);
+    insert.Parameters.AddWithValue("$name", displayName);
+    insert.Parameters.AddWithValue("$hash", tokenHash);
+    insert.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+    await insert.ExecuteNonQueryAsync();
+
+    // The device token is shown only at registration time. Store it securely.
+    return Results.Created($"/api/devices/{id}", new
+    {
+        id,
+        displayName,
+        deviceToken
+    });
+});
+
+app.MapPost("/api/heartbeat", async (HttpRequest request) =>
+{
+    var token = GetBearerToken(request);
+    if (token is null)
+        return Results.Unauthorized();
+
+    var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+
+    var update = db.CreateCommand();
+    update.CommandText = """
+        UPDATE Devices SET LastSeenUtc = $now
+        WHERE DeviceTokenHash = $hash;
+        """;
+    update.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+    update.Parameters.AddWithValue("$hash", tokenHash);
+    var changed = await update.ExecuteNonQueryAsync();
+
+    return changed == 1
+        ? Results.Ok(new { status = "online", lastSeenUtc = DateTimeOffset.UtcNow })
+        : Results.Unauthorized();
+});
+
+app.MapGet("/api/devices", async (HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+        return Results.Unauthorized();
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var query = db.CreateCommand();
+    query.CommandText = """
+        SELECT Id, DisplayName, CreatedUtc, LastSeenUtc
+        FROM Devices ORDER BY DisplayName;
+        """;
+
+    var devices = new List<DeviceStatus>();
+    await using var reader = await query.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        DateTimeOffset? lastSeen = reader.IsDBNull(3)
+            ? null
+            : DateTimeOffset.Parse(reader.GetString(3));
+
+        var online = lastSeen.HasValue &&
+            DateTimeOffset.UtcNow - lastSeen.Value <= TimeSpan.FromSeconds(45);
+
+        devices.Add(new DeviceStatus(
+            reader.GetString(0),
+            reader.GetString(1),
+            DateTimeOffset.Parse(reader.GetString(2)),
+            lastSeen,
+            online));
+    }
+
+    return Results.Ok(devices);
+});
+
+app.Run("http://127.0.0.1:5080");
+
+static bool HasAdminKey(HttpRequest request, string expected) =>
+    request.Headers.TryGetValue("X-WorkWatch-Admin-Key", out var supplied) &&
+    CryptographicOperations.FixedTimeEquals(
+        Encoding.UTF8.GetBytes(supplied.ToString()),
+        Encoding.UTF8.GetBytes(expected));
+
+static string? GetBearerToken(HttpRequest request)
+{
+    var header = request.Headers.Authorization.ToString();
+    return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? header["Bearer ".Length..].Trim()
+        : null;
+}
+
+record RegisterDeviceRequest(string DisplayName);
+record DeviceStatus(
+    string Id,
+    string DisplayName,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? LastSeenUtc,
+    bool Online);
