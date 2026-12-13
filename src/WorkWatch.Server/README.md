@@ -35,6 +35,8 @@ The server listens on `http://127.0.0.1:5080`, accessible only from this PC.
 - `POST /api/heartbeat` — update last-seen time; requires that device's bearer token
 - `GET /api/devices` — list devices and online status; requires `X-WorkWatch-Admin-Key`
 
+The registration and device-list endpoints are limited to 20 requests per minute per client IP. This is an additional safeguard, not a substitute for HTTPS or proper administrator sign-in.
+
 Example registration body:
 
 ```json
