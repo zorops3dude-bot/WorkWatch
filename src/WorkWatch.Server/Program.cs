@@ -103,9 +103,10 @@ app.MapPost("/api/heartbeat", async (HttpRequest request) =>
     update.Parameters.AddWithValue("$hash", tokenHash);
     var changed = await update.ExecuteNonQueryAsync();
 
-    return changed == 1
-        ? Results.Ok(new { status = "online", lastSeenUtc = DateTimeOffset.UtcNow })
-        : Results.Unauthorized();
+    if (changed == 1)
+        return (IResult)Results.Ok(new { status = "online", lastSeenUtc = DateTimeOffset.UtcNow });
+
+    return Results.Unauthorized();
 });
 
 app.MapGet("/api/devices", async (HttpRequest request) =>
