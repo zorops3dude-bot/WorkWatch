@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Security;
 using System.Text;
 using System.Text.Json;
 
@@ -15,38 +16,39 @@ internal static class Program
             "WorkWatch",
             "client.json");
 
-        if (!File.Exists(configPath))
+        ClientSettings? settings = null;
+        if (File.Exists(configPath))
         {
-            MessageBox.Show(
-                "WorkWatch is not configured yet. Create this file and add your server URL and device token:\n\n" +
-                configPath,
-                "WorkWatch setup",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            return;
+            try
+            {
+                settings = JsonSerializer.Deserialize<ClientSettings>(
+                    File.ReadAllText(configPath),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not read WorkWatch settings: " + ex.Message,
+                    "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
         }
 
-        ClientSettings? settings;
-        try
+        if (settings is null)
         {
-            settings = JsonSerializer.Deserialize<ClientSettings>(
-                File.ReadAllText(configPath),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show("Could not read WorkWatch settings: " + ex.Message,
-                "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            using var setup = new SetupForm();
+            if (setup.ShowDialog() != DialogResult.OK || setup.Settings is null)
+                return;
+            settings = setup.Settings;
+            Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+            File.WriteAllText(configPath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
         }
 
-        if (settings is null ||
-            !Uri.TryCreate(settings.ServerUrl, UriKind.Absolute, out var serverUri) ||
+        if (!Uri.TryCreate(settings.ServerUrl, UriKind.Absolute, out var serverUri) ||
             (serverUri.Scheme != Uri.UriSchemeHttps && serverUri.Host != "127.0.0.1" && serverUri.Host != "localhost") ||
             string.IsNullOrWhiteSpace(settings.DeviceToken))
         {
             MessageBox.Show(
-                "Settings are invalid. Use an HTTPS server URL (or localhost for testing) and a device token.",
+                "Settings are invalid. Use an HTTPS server URL (or localhost for testing) and a device token. Delete or correct " + configPath + " to set it up again.",
                 "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -56,6 +58,61 @@ internal static class Program
 }
 
 internal sealed record ClientSettings(string ServerUrl, string DeviceToken);
+
+internal sealed class SetupForm : Form
+{
+    private readonly TextBox _server = new() { Left = 18, Top = 48, Width = 420, Text = "http://127.0.0.1:5080/" };
+    private readonly TextBox _token = new() { Left = 18, Top = 112, Width = 420, UseSystemPasswordChar = true };
+    private readonly Label _error = new() { Left = 18, Top = 202, Width = 420, Height = 38, ForeColor = Color.Firebrick };
+    public ClientSettings? Settings { get; private set; }
+
+    public SetupForm()
+    {
+        Text = "WorkWatch first-time setup";
+        Width = 480;
+        Height = 310;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+
+        Controls.Add(new Label { Left = 18, Top = 15, Width = 420, Height = 28, Text = "WorkWatch setup — configure this authorised device." });
+        Controls.Add(new Label { Left = 18, Top = 32, Width = 420, Height = 18, Text = "Server URL" });
+        Controls.Add(_server);
+        Controls.Add(new Label { Left = 18, Top = 88, Width = 420, Height = 18, Text = "One-time registered device token" });
+        Controls.Add(_token);
+        Controls.Add(new Label { Left = 18, Top = 155, Width = 420, Height = 42, Text = "This visible client sends device check-ins only. No screen capture or keystroke recording. Use localhost for testing or HTTPS for a secured server." });
+        Controls.Add(_error);
+
+        var save = new Button { Text = "Save and start WorkWatch", Left = 18, Top = 242, Width = 220, Height = 30 };
+        save.Click += (_, _) => SaveSettings();
+        Controls.Add(save);
+        var cancel = new Button { Text = "Cancel", Left = 250, Top = 242, Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
+        Controls.Add(cancel);
+        AcceptButton = save;
+        CancelButton = cancel;
+    }
+
+    private void SaveSettings()
+    {
+        var url = _server.Text.Trim();
+        var token = _token.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Host != "127.0.0.1" && uri.Host != "localhost"))
+        {
+            _error.Text = "Use HTTPS, or localhost for same-PC testing.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            _error.Text = "Paste the device token from the registration step.";
+            return;
+        }
+        Settings = new ClientSettings(uri.ToString().TrimEnd('/') + "/", token);
+        DialogResult = DialogResult.OK;
+        Close();
+    }
+}
 
 internal sealed class TrayStatusForm : Form
 {
