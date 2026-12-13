@@ -17,9 +17,11 @@ The client displays a normal WorkWatch setup/status window and a clearly named W
 4. Save the settings. WorkWatch stores them in:
    `%AppData%\WorkWatch\client.json`
 
+The device token is protected with Windows DPAPI for the current Windows user before it is written to the settings file. It can be decrypted only in that user's Windows profile on that computer. Older development settings containing a plain-text token are migrated to DPAPI protection when opened.
+
 Use `http://127.0.0.1:5080/` only when testing the server on the same PC. For another laptop, first deploy the server behind trusted HTTPS; then enter its `https://` URL. The client rejects plain HTTP URLs on other hosts.
 
-The device token is a credential. Do not share it, include it in screenshots, or commit the configuration file to GitHub.
+The device token is a credential. Do not share it, include it in screenshots, or commit the configuration file to GitHub. DPAPI protects the saved token at rest; it does not replace HTTPS, device access controls, or token revocation.
 
 ## Build and run
 
