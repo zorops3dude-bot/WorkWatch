@@ -1,55 +1,77 @@
 # WorkWatch
 
-WorkWatch is a transparent workforce device-status and support dashboard for company-owned Windows 10 laptops.
+WorkWatch is a transparent device-connectivity dashboard for authorised company-owned Windows 10 laptops.
 
-## Project status
+## Current status
 
-This repository is at the initial planning/scaffolding stage. No installer or functioning monitoring client has been built yet.
+The first working development milestone is implemented in the repository:
 
-## Agreed scope
+- ASP.NET Core server with SQLite storage.
+- Administrator-key protected device registration and device listing.
+- Random per-device bearer tokens; only SHA-256 token hashes are stored.
+- Windows client with a visible setup window, normal application window, and clearly named WorkWatch system-tray icon.
+- Device heartbeat every 15 seconds and online/offline status based on a 45-second threshold.
+- Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, and administrator audit events.
+- GitHub Actions builds and publishes self-contained Windows x64 server and client packages.
+- Server API smoke tests run in CI.
 
-- Windows 10 laptop client with automatic startup and reconnect.
-- Clearly named **WorkWatch** system-tray icon; it must not impersonate a Windows/USB system icon or conceal its purpose.
-- Lightweight device heartbeat and online/offline status.
-- Last-seen timestamps and basic device health.
-- Windows sign-in, sign-out, lock and unlock events, subject to workplace notice and applicable policy.
-- Admin dashboard for Windows PC, Android phone and Android TV browser.
-- TV Smart Layout: large tiles for online devices, smaller status list for offline devices, recently disconnected devices highlighted, and selectable/enlargeable tiles.
-- Notifications for device connect/disconnect/restart and configured status events.
-- Remote screen viewing only for authorised support sessions, with a clear on-device indicator and appropriate employee notice.
-- Secure admin authentication, device registration, encrypted transport, access controls and audit logs.
+This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box.
 
-## Explicit exclusions
+## Current limitations
 
+- The server binds to `127.0.0.1:5080` and is local-PC only.
+- Phone and Android TV access are not enabled.
+- Administrator access currently uses a shared development key, not individual administrator accounts.
+- The client does not install itself, start automatically with Windows, or run as a Windows service.
+- There is no screen viewing, screen recording, keystroke logging, employee attendance tracking, or departure inference.
+- Notifications and device-management actions such as token revocation are not implemented yet.
+
+## Agreed scope and privacy boundaries
+
+- Device connectivity and last-seen status for authorised devices.
+- A clearly named WorkWatch system-tray icon; it must not impersonate a Windows/USB system icon or conceal its purpose.
+- Dashboard layout suitable for desktop, phone, and Android TV browsers once secure network deployment is implemented.
+- Online devices shown as larger tiles; offline devices shown compactly; recent disconnects highlighted; tiles can be expanded.
+- Employee notice describing collected data, purpose, access, and retention.
 - No covert or hidden surveillance.
-- No disguising the client as a USB/removable-device indicator or another system process.
-- No hidden screen recording or stealth capture.
-- No tracking employee departures from Wi-Fi/network disconnections. Network loss is only a device-connectivity status.
-- No bypassing employee awareness, device security, or operating-system controls.
+- No disguised client, hidden screen capture, or stealth recording.
+- No tracking employee departures from Wi-Fi/network disconnections. Network loss is only device-connectivity status.
+- Any future remote support viewing must be separately authorised, visibly indicated on the device, and reviewed as a separate feature. It is not part of this build.
 
-## Planned architecture
+## Architecture
 
-- **Windows client:** C#/.NET for Windows 10, running as a visible, documented application with a system-tray indicator.
-- **Backend:** ASP.NET Core API with authenticated device registration and heartbeat endpoints.
-- **Storage:** SQLite for the first local deployment; credentials and secrets must not be committed to source control.
-- **Dashboard:** responsive web UI usable from desktop, Android phone and Android TV browser.
-- **Live support view:** a separately authorised, visibly indicated session; no background recording.
+- **Windows client:** C#/.NET 8 Windows Forms.
+- **Backend:** ASP.NET Core .NET 8.
+- **Storage:** SQLite.
+- **Dashboard:** responsive HTML/CSS/JavaScript served by the backend.
+- **CI:** GitHub Actions on Windows runners, publishing self-contained x64 packages.
 
-## Development milestones
+## Build downloads
 
-1. Repository structure, architecture notes and security/privacy requirements.
-2. Backend authentication, device registration and heartbeat/status API.
-3. Windows 10 client with tray indicator, startup option, heartbeat and reconnect.
-4. Desktop/mobile dashboard and device list.
-5. Android TV Smart Layout.
-6. Notifications, event reporting and audit trail.
-7. Optional authorised live-support viewing, designed and reviewed separately.
-8. Build, test and installation documentation.
+Open the repository's [GitHub Actions](https://github.com/zorops3dude-bot/WorkWatch/actions), select the latest successful **Build WorkWatch** run, and download the artifacts:
 
-## Responsible deployment
+- `WorkWatch-Server-win-x64`
+- `WorkWatch-Client-win-x64`
 
-Deploy only to devices the organisation owns or is authorised to manage. Provide clear employee notice describing what is collected, when live viewing can occur, who can access it, retention periods and how to contact the administrator. Configure collection to be proportionate to the stated business purpose and comply with applicable workplace and privacy requirements.
+Artifacts are temporary CI downloads and expire after 14 days. They are not signed installers. Only use packages from a successful run of this repository.
 
-## Initial build target
+## Local development
 
-The first working milestone is a local development backend plus a Windows 10 test client that visibly identifies itself as WorkWatch and reports only device connectivity/status. Screen viewing is not part of the initial milestone.
+Requirements: Windows 10 and .NET 8 SDK.
+
+From the repository root, run:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Start-WorkWatch-Local.ps1
+```
+
+The helper creates a fresh random administrator key and prints it in the PowerShell window. Open `http://127.0.0.1:5080` on the same PC and enter the key. Keep PowerShell open while using the dashboard; Ctrl+C stops the server.
+
+For the client, register an authorised test device in the dashboard. Copy its one-time device token, launch the client executable, and enter the local server URL and token in its visible setup window.
+
+## Security before network deployment
+
+Do not expose the current server to company Wi-Fi or the internet. Before enabling phone/TV or multi-PC access, complete the [security and deployment checklist](SECURITY-AND-DEPLOYMENT.md), including HTTPS, individual administrator authentication, role-based access, secure token storage and revocation, firewall restrictions, backups, audit-log protection, and employee notice/authorisation.
+
+The current audit log records successful device registrations and failed administrator-key attempts. It is an initial operational audit trail, not tamper-proof or production-grade logging.
