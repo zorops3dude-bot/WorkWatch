@@ -13,7 +13,7 @@ public sealed class AdminSessionStoreTests
     public async Task CreateAndValidate_StoresOnlyTokenHashAndExpiresAtExpectedTime()
     {
         var path = NewDatabasePath();
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         try
         {
             var store = new AdminSessionStore(connectionString);
