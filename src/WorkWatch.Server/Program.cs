@@ -47,6 +47,17 @@ await using (var connection = new SqliteConnection(connectionString))
             CreatedUtc TEXT NOT NULL,
             LastSeenUtc TEXT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS AuditEvents (
+            Id INTEGER PRIMARY KEY AUTOINCREMENT,
+            OccurredUtc TEXT NOT NULL,
+            EventType TEXT NOT NULL,
+            SourceIp TEXT NOT NULL,
+            TargetDeviceId TEXT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS IX_AuditEvents_OccurredUtc
+        ON AuditEvents (OccurredUtc DESC);
         """;
     await command.ExecuteNonQueryAsync();
 }
@@ -67,7 +78,10 @@ app.MapGet("/api/health", () => Results.Ok(new
 app.MapPost("/api/devices", async (HttpRequest request) =>
 {
     if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
         return Results.Unauthorized();
+    }
 
     var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
     if (input is null || string.IsNullOrWhiteSpace(input.DisplayName))
@@ -93,6 +107,8 @@ app.MapPost("/api/devices", async (HttpRequest request) =>
     insert.Parameters.AddWithValue("$hash", tokenHash);
     insert.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
     await insert.ExecuteNonQueryAsync();
+
+    await RecordAuditAsync(connectionString, "device_registered", request, id);
 
     // The device token is shown only at registration time. Store it securely.
     return Results.Created($"/api/devices/{id}", new
@@ -131,7 +147,10 @@ app.MapPost("/api/heartbeat", async (HttpRequest request) =>
 app.MapGet("/api/devices", async (HttpRequest request) =>
 {
     if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
         return Results.Unauthorized();
+    }
 
     await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
@@ -163,7 +182,60 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
     return Results.Ok(devices);
 }).RequireRateLimiting("admin");
 
+app.MapGet("/api/audit", async (HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
+        return Results.Unauthorized();
+    }
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var query = db.CreateCommand();
+    query.CommandText = """
+        SELECT OccurredUtc, EventType, SourceIp, TargetDeviceId
+        FROM AuditEvents
+        ORDER BY Id DESC
+        LIMIT 100;
+        """;
+
+    var events = new List<AuditEvent>();
+    await using var reader = await query.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        events.Add(new AuditEvent(
+            DateTimeOffset.Parse(reader.GetString(0)),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3)));
+    }
+
+    return Results.Ok(events);
+}).RequireRateLimiting("admin");
+
 app.Run("http://127.0.0.1:5080");
+
+static async Task RecordAuditAsync(
+    string connectionString,
+    string eventType,
+    HttpRequest request,
+    string? targetDeviceId = null)
+{
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+
+    var insert = db.CreateCommand();
+    insert.CommandText = """
+        INSERT INTO AuditEvents (OccurredUtc, EventType, SourceIp, TargetDeviceId)
+        VALUES ($occurred, $eventType, $sourceIp, $targetDeviceId);
+        """;
+    insert.Parameters.AddWithValue("$occurred", DateTimeOffset.UtcNow.ToString("O"));
+    insert.Parameters.AddWithValue("$eventType", eventType);
+    insert.Parameters.AddWithValue("$sourceIp", request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+    insert.Parameters.AddWithValue("$targetDeviceId", (object?)targetDeviceId ?? DBNull.Value);
+    await insert.ExecuteNonQueryAsync();
+}
 
 static bool HasAdminKey(HttpRequest request, string expected) =>
     request.Headers.TryGetValue("X-WorkWatch-Admin-Key", out var supplied) &&
@@ -186,3 +258,8 @@ record DeviceStatus(
     DateTimeOffset CreatedUtc,
     DateTimeOffset? LastSeenUtc,
     bool Online);
+record AuditEvent(
+    DateTimeOffset OccurredUtc,
+    string EventType,
+    string SourceIp,
+    string? TargetDeviceId);
