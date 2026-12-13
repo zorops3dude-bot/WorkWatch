@@ -13,7 +13,11 @@ $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("WorkWatchSmoke-" + [gu
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $stdout = Join-Path $testRoot "server.out.log"
 $stderr = Join-Path $testRoot "server.err.log"
-$rng = [Security.Cryptography.RandomNumberGenerator]::Create()\n$randomBytes = New-Object byte[] 48\ntry { $rng.GetBytes($randomBytes) } finally { $rng.Dispose() }\n$env:WorkWatch__AdminKey = [Convert]::ToBase64String($randomBytes)\n[Array]::Clear($randomBytes, 0, $randomBytes.Length)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$randomBytes = New-Object byte[] 48
+try { $rng.GetBytes($randomBytes) } finally { $rng.Dispose() }
+$env:WorkWatch__AdminKey = [Convert]::ToBase64String($randomBytes)
+[Array]::Clear($randomBytes, 0, $randomBytes.Length)
 $env:WorkWatch__DatabasePath = Join-Path $testRoot "smoke.db"
 
 $process = $null
