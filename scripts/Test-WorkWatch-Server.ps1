@@ -1,0 +1,86 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$ServerDirectory
+)
+
+$ErrorActionPreference = "Stop"
+$serverExe = Join-Path $ServerDirectory "WorkWatch.Server.exe"
+if (-not (Test-Path $serverExe)) {
+    throw "Server executable not found: $serverExe"
+}
+
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("WorkWatchSmoke-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $testRoot | Out-Null
+$stdout = Join-Path $testRoot "server.out.log"
+$stderr = Join-Path $testRoot "server.err.log"
+$env:WorkWatch__AdminKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$env:WorkWatch__DatabasePath = Join-Path $testRoot "smoke.db"
+
+$process = $null
+$client = [System.Net.Http.HttpClient]::new()
+$baseUrl = "http://127.0.0.1:5080/"
+
+try {
+    $process = Start-Process -FilePath $serverExe -WorkingDirectory $ServerDirectory -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+    $healthy = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ($process.HasExited) {
+            throw "Server exited during startup. $((Get-Content $stderr -Raw -ErrorAction SilentlyContinue))"
+        }
+        try {
+            $health = $client.GetAsync($baseUrl + "api/health").GetAwaiter().GetResult()
+            if ($health.IsSuccessStatusCode) { $healthy = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $healthy) { throw "Server did not become healthy within 20 seconds." }
+
+    $wrongKeyRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/devices")
+    $wrongKeyRequest.Headers.Add("X-WorkWatch-Admin-Key", "incorrect-test-key")
+    $wrongKeyResponse = $client.SendAsync($wrongKeyRequest).GetAwaiter().GetResult()
+    if ([int]$wrongKeyResponse.StatusCode -ne 401) { throw "Invalid administrator key should return HTTP 401." }
+
+    $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
+    $registrationJson = '{"displayName":"CI Smoke Test Laptop"}'
+    $registrationContent = [System.Net.Http.StringContent]::new($registrationJson, [System.Text.Encoding]::UTF8, "application/json")
+    $registrationResponse = $client.PostAsync($baseUrl + "api/devices", $registrationContent).GetAwaiter().GetResult()
+    if (-not $registrationResponse.IsSuccessStatusCode) { throw "Device registration failed: $([int]$registrationResponse.StatusCode)" }
+    $registration = $registrationResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($registration.deviceToken)) { throw "Registration did not return a device token." }
+
+    $client.DefaultRequestHeaders.Remove("X-WorkWatch-Admin-Key") | Out-Null
+    $heartbeatRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/heartbeat")
+    $heartbeatRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $heartbeatResponse = $client.SendAsync($heartbeatRequest).GetAwaiter().GetResult()
+    if (-not $heartbeatResponse.IsSuccessStatusCode) { throw "Device heartbeat failed: $([int]$heartbeatResponse.StatusCode)" }
+
+    $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
+    $devicesResponse = $client.GetAsync($baseUrl + "api/devices").GetAwaiter().GetResult()
+    $devices = $devicesResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $devicesResponse.IsSuccessStatusCode -or @($devices).Count -ne 1 -or -not $devices[0].online) {
+        throw "Device list did not show the registered device as online."
+    }
+
+    $auditResponse = $client.GetAsync($baseUrl + "api/audit").GetAwaiter().GetResult()
+    $events = $auditResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $auditResponse.IsSuccessStatusCode -or @($events).Count -lt 2) {
+        throw "Audit endpoint did not return expected registration and failed-authentication events."
+    }
+    $types = @($events | ForEach-Object { $_.eventType })
+    if ($types -notcontains "device_registered" -or $types -notcontains "admin_auth_failed") {
+        throw "Audit log is missing expected event types."
+    }
+
+    Write-Host "PASS: health, rejected admin key, device registration, heartbeat, online status, and audit log."
+}
+finally {
+    $client.Dispose()
+    if ($process -and -not $process.HasExited) {
+        Stop-Process -Id $process.Id -Force
+        $process.WaitForExit()
+    }
+    Remove-Item Env:WorkWatch__AdminKey -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__DatabasePath -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
