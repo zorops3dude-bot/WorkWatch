@@ -38,7 +38,32 @@ try {
         } catch { }
         Start-Sleep -Milliseconds 500
     }
+
     if (-not $healthy) { throw "Server did not become healthy within 20 seconds." }
+
+    foreach ($header in @("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Content-Security-Policy", "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy")) {
+        if (-not $health.Headers.Contains($header)) { throw "Missing security response header: $header" }
+    }
+    $csp = [string]::Join(" ", $health.Headers.GetValues("Content-Security-Policy"))
+    if ($csp -notmatch "script-src 'self'" -or $csp -match "script-src[^;]*unsafe-inline") {
+        throw "Content Security Policy must restrict scripts to same-origin external files."
+    }
+
+    $dashboardResponse = $client.GetAsync($baseUrl).GetAwaiter().GetResult()
+    $dashboardHtml = $dashboardResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    if (-not $dashboardResponse.IsSuccessStatusCode -or $dashboardHtml -notmatch '<script src="/app.js" defer></script>' -or $dashboardHtml -notmatch '<link rel="stylesheet" href="/styles.css">') {
+        throw "Dashboard must load its external JavaScript and stylesheet."
+    }
+    if ($dashboardHtml -match '<script>') { throw "Dashboard must not contain inline script blocks." }
+
+    foreach ($asset in @("app.js", "styles.css")) {
+        $assetResponse = $client.GetAsync($baseUrl + $asset).GetAwaiter().GetResult()
+        if (-not $assetResponse.IsSuccessStatusCode) { throw "Dashboard asset failed to load: $asset" }
+    }
+
+    if (-not $health.Headers.CacheControl -or -not $health.Headers.CacheControl.NoStore) {
+        throw "API responses must include Cache-Control: no-store."
+    }
 
     $wrongKeyRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/devices")
     $wrongKeyRequest.Headers.Add("X-WorkWatch-Admin-Key", "incorrect-test-key")
