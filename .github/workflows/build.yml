@@ -19,6 +19,9 @@ jobs:
         run: dotnet build src/WorkWatch.Server/WorkWatch.Server.csproj --no-restore --configuration Release
       - name: Publish Windows server package
         run: dotnet publish src/WorkWatch.Server/WorkWatch.Server.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/WorkWatch-Server-win-x64
+      - name: Smoke test server API
+        shell: pwsh
+        run: ./scripts/Test-WorkWatch-Server.ps1 -ServerDirectory artifacts/WorkWatch-Server-win-x64
       - name: Upload server package
         uses: actions/upload-artifact@v4
         with:
