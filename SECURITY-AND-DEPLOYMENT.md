@@ -8,7 +8,8 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - [ ] Replace the shared administrator key with individual administrator accounts, strong password hashing, secure sessions, and a recovery process.
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
 - [ ] Add an audit log for administrator sign-ins and device registration/management actions. Never log passwords, administrator keys, bearer tokens, or full secret values.
-- [ ] Store device credentials securely and provide a way to revoke and replace a device token.
+- [x] Provide an administrator-key protected device revocation action; revoking deletes the device record and immediately invalidates its token.
+- [ ] Add a safe token replacement/re-enrolment workflow and review credential lifecycle controls.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
 - [ ] Configure backups and test database restoration.
 - [ ] Publish a clear employee notice describing what WorkWatch collects, why it is collected, who can see it, and how long records are retained.
@@ -22,6 +23,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - Administrator endpoints have a per-IP rate limit of 20 requests per minute.
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
 - The dashboard keeps the administrator key in page memory and does not save it in browser storage.
+- Administrators can revoke an authorised device from its dashboard tile/list; the action is audited and the old token stops working.
 
 ## Not yet ready
 
