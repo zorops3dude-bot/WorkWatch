@@ -19,7 +19,7 @@ input{width:min(100%,440px)}button{cursor:pointer;background:#6c75e8;border-colo
 .stat{background:#191f2e;border:1px solid #30394f;border-radius:14px;padding:16px}.stat strong{display:block;font-size:clamp(24px,3vw,34px);margin-top:6px}
 .section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:28px 0 12px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
-.tile{background:#1a2434;border:1px solid #34465d;border-radius:15px;padding:18px;min-height:135px}
+.tile{background:#1a2434;border:1px solid #34465d;border-radius:15px;padding:18px;min-height:135px;cursor:pointer;transition:transform .15s ease,border-color .15s ease}.tile:focus-visible{outline:2px solid #9aa3ff;outline-offset:3px}.tile.expanded{grid-column:1/-1;min-height:210px;border-color:#8d96ff;transform:scale(1.01)}.tile.recently-disconnected{border-color:#d6a64c;box-shadow:0 0 0 1px #d6a64c inset}
 .tile h3{margin:0 0 12px;font-size:19px;overflow-wrap:anywhere}.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.07em}
 .dot{width:8px;height:8px;border-radius:50%;background:#36d399}.offline .dot{background:#8992a6}
 .tile p{color:#bac3d8;font-size:13px;margin:10px 0 0;overflow-wrap:anywhere}
@@ -69,9 +69,14 @@ const message=document.getElementById('message');
 const onlineTiles=document.getElementById('onlineTiles');
 const offlineList=document.getElementById('offlineList');
 let timer=null;
+const previousOnline=new Map();
+const recentlyDisconnectedUntil=new Map();
 function safeText(value){return String(value??'');}
 function deviceCard(device){
- const card=document.createElement('article');card.className='tile';
+ const card=document.createElement('article');card.className='tile';card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label','Expand device '+safeText(device.displayName));
+ card.addEventListener('click',()=>{card.classList.toggle('expanded');card.setAttribute('aria-expanded',card.classList.contains('expanded')?'true':'false');});
+ card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click();}});
+ 
  const title=document.createElement('h3');title.textContent=safeText(device.displayName);
  const status=document.createElement('span');status.className='status';status.innerHTML='<span class="dot"></span> Online';
  const last=document.createElement('p');last.textContent='Last check-in: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Not yet received');
@@ -109,6 +114,13 @@ async function loadDevices(){
   if(response.status===401){message.textContent='Access denied. Check the administrator key.';return;}
   if(!response.ok)throw new Error('Server error '+response.status);
   const devices=await response.json();
+  const now=Date.now();
+  devices.forEach(device=>{
+   const wasOnline=previousOnline.get(device.id);
+   if(wasOnline===true&&!device.online)recentlyDisconnectedUntil.set(device.id,now+5*60*1000);
+   previousOnline.set(device.id,!!device.online);
+  });
+  for(const [id,until] of recentlyDisconnectedUntil){if(until<=now)recentlyDisconnectedUntil.delete(id);}
   const online=devices.filter(d=>d.online),offline=devices.filter(d=>!d.online);
   document.getElementById('total').textContent=devices.length;
   document.getElementById('online').textContent=online.length;
@@ -116,7 +128,11 @@ async function loadDevices(){
   onlineTiles.replaceChildren();offlineList.replaceChildren();
   if(online.length)online.forEach(d=>onlineTiles.append(deviceCard(d)));
   else onlineTiles.textContent='No devices are currently online.';
-  if(offline.length)offline.forEach(d=>offlineList.append(offlineCard(d)));
+  if(offline.length)offline.forEach(d=>{
+   const item=offlineCard(d);
+   if(recentlyDisconnectedUntil.has(d.id)){item.style.borderColor='#d6a64c';item.title='Recently disconnected';}
+   offlineList.append(item);
+  });
   else offlineList.textContent='No offline devices.';
   message.textContent='Updated at '+new Date().toLocaleTimeString();
   await loadAudit(key);
