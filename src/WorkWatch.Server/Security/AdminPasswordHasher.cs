@@ -34,7 +34,7 @@ public static class AdminPasswordHasher
 
     public static bool Verify(string password, AdminPasswordHash record)
     {
-        if (password is null || record is null ||
+        if (password is null || password.Length is < 1 or > 256 || record is null ||
             !string.Equals(record.Algorithm, CurrentAlgorithm, StringComparison.Ordinal) ||
             record.Iterations < MinimumAcceptedIterations ||
             record.Iterations > MaximumAcceptedIterations)
