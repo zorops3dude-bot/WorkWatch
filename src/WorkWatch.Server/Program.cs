@@ -5,6 +5,10 @@ using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The API accepts only small JSON payloads (device registration); keep oversized
+// requests from consuming unnecessary memory on this local service.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024);
+
 builder.Services.AddRateLimiter(options =>
 {
     options.AddPolicy("admin", httpContext =>
@@ -24,10 +28,10 @@ builder.Services.AddRateLimiter(options =>
 var databasePath = builder.Configuration["WorkWatch:DatabasePath"] ?? "workwatch.db";
 var adminKey = builder.Configuration["WorkWatch:AdminKey"];
 
-if (string.IsNullOrWhiteSpace(adminKey) || adminKey.Length < 32)
+if (string.IsNullOrWhiteSpace(adminKey) || adminKey.Length < 32 || adminKey.Length > 256)
 {
     throw new InvalidOperationException(
-        "Set WorkWatch__AdminKey to a random secret of at least 32 characters before starting the server.");
+        "Set WorkWatch__AdminKey to a random secret between 32 and 256 characters before starting the server.");
 }
 
 var connectionString = new SqliteConnectionStringBuilder
