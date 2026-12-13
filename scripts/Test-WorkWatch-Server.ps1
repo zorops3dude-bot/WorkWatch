@@ -97,6 +97,30 @@ try {
         throw "API responses must include Cache-Control: no-store."
     }
 
+    # Every administrator route must reject requests without the shared key.
+    # This guards against accidentally leaving a management endpoint unauthenticated.
+    $unauthenticatedRequests = @(
+        @{ Method = [System.Net.Http.HttpMethod]::Get; Url = "api/devices"; Content = $null },
+        @{ Method = [System.Net.Http.HttpMethod]::Get; Url = "api/audit"; Content = $null },
+        @{ Method = [System.Net.Http.HttpMethod]::Get; Url = "api/devices/history"; Content = $null },
+        @{ Method = [System.Net.Http.HttpMethod]::Post; Url = "api/devices"; Content = '{"displayName":"Unauthorised Test"}' },
+        @{ Method = [System.Net.Http.HttpMethod]::Post; Url = "api/devices/test-device/rotate-token"; Content = $null },
+        @{ Method = [System.Net.Http.HttpMethod]::Delete; Url = "api/devices/test-device"; Content = $null }
+    )
+    foreach ($route in $unauthenticatedRequests) {
+        $request = [System.Net.Http.HttpRequestMessage]::new($route.Method, $baseUrl + $route.Url)
+        if ($null -ne $route.Content) {
+            $request.Content = [System.Net.Http.StringContent]::new(
+                $route.Content, [System.Text.Encoding]::UTF8, "application/json")
+        }
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        if ([int]$response.StatusCode -ne 401) {
+            throw "Administrator route $($route.Method) $($route.Url) must reject unauthenticated requests."
+        }
+        $response.Dispose()
+        $request.Dispose()
+    }
+
     $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
     $oversizedBody = [System.Net.Http.StringContent]::new(('x' * 20000), [System.Text.Encoding]::UTF8, "application/json")
     $oversizedResponse = $client.PostAsync($baseUrl + "api/devices", $oversizedBody).GetAwaiter().GetResult()
