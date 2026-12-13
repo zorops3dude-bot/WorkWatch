@@ -23,3 +23,5 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 @media(min-width:1500px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .panel-divider{border:0;border-top:1px solid #30394f;margin:18px 0}
 .panel-heading{font-size:18px;margin:0 0 12px}
+
+.compact-gap{margin-top:5px}.revoke-button{margin-top:12px;background:#472b36;border-color:#8b4658}.token-output{width:100%;margin-top:8px}.token-copy{margin-top:8px}.offline-item.recently-disconnected{border-color:#d6a64c}
