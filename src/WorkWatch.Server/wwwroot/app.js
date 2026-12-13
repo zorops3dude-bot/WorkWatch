@@ -30,7 +30,7 @@ function deviceCard(device){
  const details=document.createElement('div');details.className='tile-details';
  const id=document.createElement('p');id.textContent='Device ID: '+safeText(device.id);
  const created=document.createElement('p');created.textContent='Registered: '+(device.createdUtc?new Date(device.createdUtc).toLocaleString():'Unknown');
- details.append(id,created);card.append(title,status,last,details,revokeButton(device));return card;
+ details.append(id,created);card.append(title,status,last,details,rotateButton(device),revokeButton(device));return card;
 }
 function offlineCard(device){
  const item=document.createElement('div');item.className='offline-item';
@@ -42,6 +42,31 @@ function offlineCard(device){
  return item;
 }
 
+async function rotateDevice(device){
+ const key=keyInput.value.trim();
+ if(!key||!confirm('Rotate the token for '+safeText(device.displayName)+'? Its current client will disconnect until updated with the new token.'))return;
+ try{
+  const response=await fetch('/api/devices/'+encodeURIComponent(device.id)+'/rotate-token',{method:'POST',headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Token rotation failed ('+response.status+').');
+  const result=document.getElementById('registrationResult');
+  result.replaceChildren();
+  const notice=document.createElement('p');notice.textContent='New token for '+safeText(device.displayName)+'. The old token is already invalid. Copy this token into that authorised device; it is shown only once:';
+  const token=document.createElement('textarea');token.readOnly=true;token.rows=3;token.className='token-output';token.value=data.deviceToken;
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy new device token';copy.className='token-copy';
+  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.deviceToken);copy.textContent='Copied';}catch{token.focus();token.select();copy.textContent='Select and copy the token';}});
+  result.append(notice,token,copy);
+  message.textContent='Device token rotated. The device must be updated before it can check in again.';
+  await loadDevices();
+ }catch(error){message.textContent=error.message;}
+}
+function rotateButton(device){
+ const button=document.createElement('button');
+ button.type='button';button.className='secondary';button.textContent='Rotate token';
+ button.classList.add('revoke-button');
+ button.addEventListener('click',event=>{event.stopPropagation();rotateDevice(device);});
+ return button;
+}
 async function revokeDevice(device){
  const key=keyInput.value.trim();
  if(!key||!confirm('Revoke '+safeText(device.displayName)+'? Its saved client token will stop working.'))return;
