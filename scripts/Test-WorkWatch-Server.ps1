@@ -48,6 +48,9 @@ try {
     if ($csp -notmatch "script-src 'self'" -or $csp -match "script-src[^;]*unsafe-inline") {
         throw "Content Security Policy must restrict scripts to same-origin external files."
     }
+    if ($csp -notmatch "style-src 'self'" -or $csp -match "style-src[^;]*unsafe-inline") {
+        throw "Content Security Policy must restrict styles to same-origin external stylesheets."
+    }
 
     $dashboardResponse = $client.GetAsync($baseUrl).GetAwaiter().GetResult()
     $dashboardHtml = $dashboardResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
@@ -55,10 +58,15 @@ try {
         throw "Dashboard must load its external JavaScript and stylesheet."
     }
     if ($dashboardHtml -match '<script>') { throw "Dashboard must not contain inline script blocks." }
+    if ($dashboardHtml -match '\sstyle\s*=') { throw "Dashboard must not contain inline style attributes." }
 
     foreach ($asset in @("app.js", "styles.css")) {
         $assetResponse = $client.GetAsync($baseUrl + $asset).GetAwaiter().GetResult()
         if (-not $assetResponse.IsSuccessStatusCode) { throw "Dashboard asset failed to load: $asset" }
+        if ($asset -eq "app.js") {
+            $appJs = $assetResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            if ($appJs -match '\.style\.') { throw "Dashboard JavaScript must use CSS classes instead of inline style assignments." }
+        }
     }
 
     if (-not $health.Headers.CacheControl -or -not $health.Headers.CacheControl.NoStore) {
