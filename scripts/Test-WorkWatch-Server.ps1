@@ -79,7 +79,9 @@ try {
     $revokeResponse = $client.DeleteAsync($baseUrl + "api/devices/" + $registration.id).GetAwaiter().GetResult()
     if (-not $revokeResponse.IsSuccessStatusCode) { throw "Device revocation failed: $([int]$revokeResponse.StatusCode)" }
 
-    $revokedHeartbeat = $client.SendAsync($heartbeatRequest).GetAwaiter().GetResult()
+    $revokedHeartbeatRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/heartbeat")
+    $revokedHeartbeatRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $revokedHeartbeat = $client.SendAsync($revokedHeartbeatRequest).GetAwaiter().GetResult()
     if ([int]$revokedHeartbeat.StatusCode -ne 401) { throw "A revoked device token should return HTTP 401." }
 
     $afterRevokeResponse = $client.GetAsync($baseUrl + "api/devices").GetAwaiter().GetResult()
