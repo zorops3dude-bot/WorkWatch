@@ -1,0 +1,74 @@
+using Microsoft.Data.Sqlite;
+using WorkWatch.Server.Security;
+using Xunit;
+
+namespace WorkWatch.Server.Tests;
+
+public sealed class AdminAccountStoreTests
+{
+    private static string NewConnectionString(string path) =>
+        new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+
+    [Fact]
+    public async Task Bootstrap_CreatesOnlyOneAdministrator()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+
+            Assert.True(await store.TryCreateFirstAdministratorAsync("First.Admin", "a sufficiently long password"));
+            Assert.False(await store.TryCreateFirstAdministratorAsync("second.admin", "another sufficiently long password"));
+
+            var account = await store.FindByUsernameAsync("FIRST.ADMIN");
+            Assert.NotNull(account);
+            Assert.Equal("first.admin", account!.Username);
+            Assert.Equal("Administrator", account.Role);
+            Assert.False(account.IsDisabled);
+            Assert.True(AdminPasswordHasher.Verify("a sufficiently long password", account.Password));
+            Assert.False(AdminPasswordHasher.Verify("wrong password", account.Password));
+            Assert.Null(await store.FindByUsernameAsync("second.admin"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ab")]
+    [InlineData("not a valid username")]
+    public async Task Bootstrap_RejectsInvalidUsername(string username)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+                store.TryCreateFirstAdministratorAsync(username, "a sufficiently long password"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task FindByUsername_ReturnsNullForUnknownUser()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            Assert.Null(await store.FindByUsernameAsync("unknown.user"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+}
