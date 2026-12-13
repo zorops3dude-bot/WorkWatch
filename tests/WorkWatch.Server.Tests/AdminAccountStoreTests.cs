@@ -57,6 +57,31 @@ public sealed class AdminAccountStoreTests
     }
 
     [Fact]
+    public async Task Authenticate_ReturnsAccountOnlyForCorrectPassword()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await store.TryCreateFirstAdministratorAsync("admin.user", "a sufficiently long password");
+
+            var authenticated = await store.AuthenticateAsync("ADMIN.USER", "a sufficiently long password");
+            var rejected = await store.AuthenticateAsync("admin.user", "incorrect password");
+            var missing = await store.AuthenticateAsync("missing.user", "a sufficiently long password");
+
+            Assert.NotNull(authenticated);
+            Assert.Equal("admin.user", authenticated!.Username);
+            Assert.Null(rejected);
+            Assert.Null(missing);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task FindByUsername_ReturnsNullForUnknownUser()
     {
         var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
