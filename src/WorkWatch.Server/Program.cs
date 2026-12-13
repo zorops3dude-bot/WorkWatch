@@ -231,6 +231,35 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
 }).RequireRateLimiting("admin");
 
 
+app.MapPost("/api/devices/{id}/rotate-token", async (string id, HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request, id);
+        return Results.Unauthorized();
+    }
+
+    var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var newHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newToken)));
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var rotate = db.CreateCommand();
+    rotate.CommandText = """
+        UPDATE Devices SET DeviceTokenHash = $hash, LastSeenUtc = NULL
+        WHERE Id = $id AND IsRevoked = 0;
+        """;
+    rotate.Parameters.AddWithValue("$hash", newHash);
+    rotate.Parameters.AddWithValue("$id", id);
+    var changed = await rotate.ExecuteNonQueryAsync();
+
+    if (changed == 0)
+        return Results.NotFound(new { error = "Active device was not found." });
+
+    await RecordAuditAsync(connectionString, "device_token_rotated", request, id);
+    return Results.Ok(new { status = "rotated", deviceId = id, deviceToken = newToken });
+}).RequireRateLimiting("admin");
+
 app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
 {
     if (!HasAdminKey(request, adminKey))
