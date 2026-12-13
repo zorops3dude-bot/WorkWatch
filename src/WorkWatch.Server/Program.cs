@@ -45,7 +45,9 @@ await using (var connection = new SqliteConnection(connectionString))
             DisplayName TEXT NOT NULL,
             DeviceTokenHash TEXT NOT NULL,
             CreatedUtc TEXT NOT NULL,
-            LastSeenUtc TEXT NULL
+            LastSeenUtc TEXT NULL,
+            IsRevoked INTEGER NOT NULL DEFAULT 0,
+            RevokedUtc TEXT NULL
         );
 
         CREATE TABLE IF NOT EXISTS AuditEvents (
@@ -60,6 +62,30 @@ await using (var connection = new SqliteConnection(connectionString))
         ON AuditEvents (OccurredUtc DESC);
         """;
     await command.ExecuteNonQueryAsync();
+
+    // Upgrade existing prototype databases without deleting registered-device history.
+    var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var inspect = connection.CreateCommand();
+    inspect.CommandText = "PRAGMA table_info(Devices);";
+    await using (var reader = await inspect.ExecuteReaderAsync())
+    {
+        while (await reader.ReadAsync())
+            columns.Add(reader.GetString(1));
+    }
+
+    if (!columns.Contains("IsRevoked"))
+    {
+        var migrate = connection.CreateCommand();
+        migrate.CommandText = "ALTER TABLE Devices ADD COLUMN IsRevoked INTEGER NOT NULL DEFAULT 0;";
+        await migrate.ExecuteNonQueryAsync();
+    }
+
+    if (!columns.Contains("RevokedUtc"))
+    {
+        var migrate = connection.CreateCommand();
+        migrate.CommandText = "ALTER TABLE Devices ADD COLUMN RevokedUtc TEXT NULL;";
+        await migrate.ExecuteNonQueryAsync();
+    }
 }
 
 var app = builder.Build();
@@ -150,7 +176,7 @@ app.MapPost("/api/heartbeat", async (HttpRequest request) =>
     var update = db.CreateCommand();
     update.CommandText = """
         UPDATE Devices SET LastSeenUtc = $now
-        WHERE DeviceTokenHash = $hash;
+        WHERE DeviceTokenHash = $hash AND IsRevoked = 0;
         """;
     update.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
     update.Parameters.AddWithValue("$hash", tokenHash);
@@ -175,7 +201,7 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
     var query = db.CreateCommand();
     query.CommandText = """
         SELECT Id, DisplayName, CreatedUtc, LastSeenUtc
-        FROM Devices ORDER BY DisplayName;
+        FROM Devices WHERE IsRevoked = 0 ORDER BY DisplayName;
         """;
 
     var devices = new List<DeviceStatus>();
@@ -211,10 +237,15 @@ app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
 
     await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
-    var delete = db.CreateCommand();
-    delete.CommandText = "DELETE FROM Devices WHERE Id = $id;";
-    delete.Parameters.AddWithValue("$id", id);
-    var changed = await delete.ExecuteNonQueryAsync();
+    var revoke = db.CreateCommand();
+    revoke.CommandText = """
+        UPDATE Devices
+        SET IsRevoked = 1, RevokedUtc = $revokedUtc
+        WHERE Id = $id AND IsRevoked = 0;
+        """;
+    revoke.Parameters.AddWithValue("$revokedUtc", DateTimeOffset.UtcNow.ToString("O"));
+    revoke.Parameters.AddWithValue("$id", id);
+    var changed = await revoke.ExecuteNonQueryAsync();
 
     if (changed == 0)
         return Results.NotFound(new { error = "Device was not found." });
