@@ -82,6 +82,22 @@ public sealed class AdminAccountStore
         return true;
     }
 
+    public async Task<AdminAccountRecord?> AuthenticateAsync(
+        string username,
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        if (password is null || password.Length is < 1 or > 256)
+            return null;
+
+        var account = await FindByUsernameAsync(username, cancellationToken);
+        if (account is null || account.IsDisabled ||
+            !AdminPasswordHasher.Verify(password, account.Password))
+            return null;
+
+        return account;
+    }
+
     public async Task<AdminAccountRecord?> FindByUsernameAsync(
         string username,
         CancellationToken cancellationToken = default)
