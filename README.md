@@ -14,6 +14,7 @@ The first working development milestone is implemented in the repository:
 - Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, device revocation, one-time device-token rotation, and administrator audit events.
 - GitHub Actions builds and publishes self-contained Windows x64 server and client packages.
 - Server API smoke tests run in CI.
+- Versioned PBKDF2-SHA256 administrator password-hashing component added as groundwork; dedicated automated tests are being added to CI. This does not yet provide administrator login or accounts.
 
 This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box.
 
