@@ -13,7 +13,7 @@ $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("WorkWatchSmoke-" + [gu
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $stdout = Join-Path $testRoot "server.out.log"
 $stderr = Join-Path $testRoot "server.err.log"
-$env:WorkWatch__AdminKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()\n$randomBytes = New-Object byte[] 48\ntry { $rng.GetBytes($randomBytes) } finally { $rng.Dispose() }\n$env:WorkWatch__AdminKey = [Convert]::ToBase64String($randomBytes)\n[Array]::Clear($randomBytes, 0, $randomBytes.Length)
 $env:WorkWatch__DatabasePath = Join-Path $testRoot "smoke.db"
 
 $process = $null
@@ -72,7 +72,25 @@ try {
         throw "Audit log is missing expected event types."
     }
 
-    Write-Host "PASS: health, rejected admin key, device registration, heartbeat, online status, and audit log."
+    $revokeResponse = $client.DeleteAsync($baseUrl + "api/devices/" + $registration.id).GetAwaiter().GetResult()
+    if (-not $revokeResponse.IsSuccessStatusCode) { throw "Device revocation failed: $([int]$revokeResponse.StatusCode)" }
+
+    $revokedHeartbeat = $client.SendAsync($heartbeatRequest).GetAwaiter().GetResult()
+    if ([int]$revokedHeartbeat.StatusCode -ne 401) { throw "A revoked device token should return HTTP 401." }
+
+    $afterRevokeResponse = $client.GetAsync($baseUrl + "api/devices").GetAwaiter().GetResult()
+    $afterRevoke = $afterRevokeResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $afterRevokeResponse.IsSuccessStatusCode -or @($afterRevoke).Count -ne 0) {
+        throw "Revoked device should no longer appear in the device list."
+    }
+
+    $finalAuditResponse = $client.GetAsync($baseUrl + "api/audit").GetAwaiter().GetResult()
+    $finalEvents = $finalAuditResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (@($finalEvents | ForEach-Object { $_.eventType }) -notcontains "device_revoked") {
+        throw "Audit log is missing device_revoked."
+    }
+
+    Write-Host "PASS: health, admin authentication, registration, heartbeat, online status, audit log, device revocation, and revoked-token rejection."
 }
 finally {
     $client.Dispose()
