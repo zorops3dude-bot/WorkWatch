@@ -133,6 +133,29 @@ async function loadDevices(){
   await loadAudit(key);
  }catch(error){message.textContent='Could not load devices: '+error.message;}
 }
+
+document.getElementById('history').addEventListener('click',async()=>{
+ const key=keyInput.value.trim();
+ const list=document.getElementById('historyList');
+ if(!key){list.textContent='Connect the dashboard first.';return;}
+ const button=document.getElementById('history');
+ if(button.dataset.visible==='true'){button.dataset.visible='false';button.textContent='Show revoked devices';list.textContent='Revoked device history is hidden.';return;}
+ try{
+  const response=await fetch('/api/devices/history',{headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
+  if(!response.ok)throw new Error('History request failed ('+response.status+').');
+  const devices=await response.json();
+  list.replaceChildren();
+  if(!devices.length){list.textContent='No revoked devices.';}
+  devices.forEach(device=>{
+   const item=document.createElement('div');item.className='offline-item';
+   const title=document.createElement('strong');title.textContent=safeText(device.displayName)+' · Revoked';
+   const detail=document.createElement('div');detail.className='muted compact-gap';
+   detail.textContent='Device ID: '+safeText(device.id)+' · Revoked: '+(device.revokedUtc?new Date(device.revokedUtc).toLocaleString():'Unknown');
+   item.append(title,detail);list.append(item);
+  });
+  button.dataset.visible='true';button.textContent='Hide revoked devices';
+ }catch(error){list.textContent=error.message;}
+});
 document.getElementById('connect').addEventListener('click',()=>{
  if(timer)clearInterval(timer);
  loadDevices();timer=setInterval(loadDevices,15000);
