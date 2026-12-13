@@ -17,6 +17,15 @@ jobs:
         run: dotnet restore src/WorkWatch.Server/WorkWatch.Server.csproj
       - name: Build server
         run: dotnet build src/WorkWatch.Server/WorkWatch.Server.csproj --no-restore --configuration Release
+      - name: Publish Windows server package
+        run: dotnet publish src/WorkWatch.Server/WorkWatch.Server.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/WorkWatch-Server-win-x64
+      - name: Upload server package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkWatch-Server-win-x64
+          path: artifacts/WorkWatch-Server-win-x64/
+          if-no-files-found: error
+          retention-days: 14
 
   build-client:
     runs-on: windows-latest
@@ -29,3 +38,12 @@ jobs:
         run: dotnet restore src/WorkWatch.Client/WorkWatch.Client.csproj
       - name: Build client
         run: dotnet build src/WorkWatch.Client/WorkWatch.Client.csproj --no-restore --configuration Release
+      - name: Publish Windows client package
+        run: dotnet publish src/WorkWatch.Client/WorkWatch.Client.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/WorkWatch-Client-win-x64
+      - name: Upload client package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorkWatch-Client-win-x64
+          path: artifacts/WorkWatch-Client-win-x64/
+          if-no-files-found: error
+          retention-days: 14
