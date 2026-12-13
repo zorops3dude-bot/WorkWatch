@@ -1,0 +1,13 @@
+# .NET build output
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Local WorkWatch data and secrets
+workwatch.db
+workwatch.db-shm
+workwatch.db-wal
+.env
+appsettings.Local.json
