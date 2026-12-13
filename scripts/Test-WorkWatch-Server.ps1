@@ -66,6 +66,9 @@ try {
         if ($asset -eq "app.js") {
             $appJs = $assetResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($appJs -match '\.style\.') { throw "Dashboard JavaScript must use CSS classes instead of inline style assignments." }
+            if ($appJs -notmatch 'inactivityLimitMs=15\*60\*1000' -or $appJs -notmatch 'Dashboard automatically locked after 15 minutes of inactivity') {
+                throw "Dashboard must automatically lock after 15 minutes of inactivity."
+            }
         }
     }
 
