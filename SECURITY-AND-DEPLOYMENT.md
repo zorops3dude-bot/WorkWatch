@@ -9,7 +9,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
 - [ ] Add an audit log for administrator sign-ins and device registration/management actions. Never log passwords, administrator keys, bearer tokens, or full secret values.
 - [x] Provide an administrator-key protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
-- [ ] Add a safe token replacement/re-enrolment workflow and review credential lifecycle controls.
+- [x] Add administrator-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
 - [ ] Configure backups and test database restoration.
 - [ ] Publish a clear employee notice describing what WorkWatch collects, why it is collected, who can see it, and how long records are retained.
@@ -24,6 +24,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
 - The dashboard keeps the administrator key in page memory and does not save it in browser storage.
 - Administrators can revoke an authorised device from its dashboard tile/list; the record is retained, the action is audited, and the old token stops working.
+- Administrators can rotate an authorised device token from its dashboard tile/list. The new token is shown once, the previous token is immediately invalidated, and the action is audited. The authorised device must be reconfigured through its visible setup window.
 - The server generates a fresh administrator key each time the local launcher starts. Treat that key as a password: do not paste it into chats, screenshots, tickets, or source control. Restart the local server to rotate it if it may have been exposed.
 
 ## Current limitations
@@ -31,6 +32,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - Administrator access still uses one temporary shared key, not individual accounts or managed sessions.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
 - Device records are retained after revocation, but there is not yet a dedicated revoked-device history screen.
+- Token rotation requires a manual client re-enrolment; a self-service reconfiguration screen is not yet available.
 
 ## Not yet ready
 
