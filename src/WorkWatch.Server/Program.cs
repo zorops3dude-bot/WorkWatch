@@ -319,6 +319,36 @@ app.MapGet("/api/audit", async (HttpRequest request) =>
     return Results.Ok(events);
 }).RequireRateLimiting("admin");
 
+
+app.MapGet("/api/devices/history", async (HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
+        return Results.Unauthorized();
+    }
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var query = db.CreateCommand();
+    query.CommandText = """
+        SELECT Id, DisplayName, CreatedUtc, LastSeenUtc, RevokedUtc
+        FROM Devices WHERE IsRevoked = 1 ORDER BY RevokedUtc DESC;
+        """;
+    var devices = new List<RevokedDevice>();
+    await using var reader = await query.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        devices.Add(new RevokedDevice(
+            reader.GetString(0),
+            reader.GetString(1),
+            DateTimeOffset.Parse(reader.GetString(2)),
+            reader.IsDBNull(3) ? null : DateTimeOffset.Parse(reader.GetString(3)),
+            reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4))));
+    }
+    return Results.Ok(devices);
+}).RequireRateLimiting("admin");
+
 app.Run("http://127.0.0.1:5080");
 
 static async Task RecordAuditAsync(
@@ -368,3 +398,10 @@ record AuditEvent(
     string EventType,
     string SourceIp,
     string? TargetDeviceId);
+
+record RevokedDevice(
+    string Id,
+    string DisplayName,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? LastSeenUtc,
+    DateTimeOffset? RevokedUtc);
