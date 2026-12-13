@@ -3,6 +3,19 @@ const message=document.getElementById('message');
 const onlineTiles=document.getElementById('onlineTiles');
 const offlineList=document.getElementById('offlineList');
 let timer=null;
+let inactivityTimer=null;
+const inactivityLimitMs=15*60*1000;
+function resetInactivityTimer(){
+ if(inactivityTimer)clearTimeout(inactivityTimer);
+ inactivityTimer=setTimeout(()=>{
+  document.getElementById('lock').click();
+  message.textContent='Dashboard automatically locked after 15 minutes of inactivity.';
+ },inactivityLimitMs);
+}
+document.addEventListener('pointerdown',resetInactivityTimer);
+document.addEventListener('keydown',resetInactivityTimer);
+document.addEventListener('input',resetInactivityTimer);
+resetInactivityTimer();
 const previousOnline=new Map();
 const recentlyDisconnectedUntil=new Map();
 function safeText(value){return String(value??'');}
@@ -122,6 +135,7 @@ document.getElementById('register').addEventListener('click',async()=>{
  }catch(error){result.textContent='Could not register device: '+error.message;}
 });
 document.getElementById('lock').addEventListener('click',()=>{
+ if(inactivityTimer){clearTimeout(inactivityTimer);inactivityTimer=null;}
  if(timer){clearInterval(timer);timer=null;}
  keyInput.value='';
  previousOnline.clear();
