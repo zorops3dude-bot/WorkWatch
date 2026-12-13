@@ -1,0 +1,31 @@
+name: Build WorkWatch
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-server:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore server
+        run: dotnet restore src/WorkWatch.Server/WorkWatch.Server.csproj
+      - name: Build server
+        run: dotnet build src/WorkWatch.Server/WorkWatch.Server.csproj --no-restore --configuration Release
+
+  build-client:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore client
+        run: dotnet restore src/WorkWatch.Client/WorkWatch.Client.csproj
+      - name: Build client
+        run: dotnet build src/WorkWatch.Client/WorkWatch.Client.csproj --no-restore --configuration Release
