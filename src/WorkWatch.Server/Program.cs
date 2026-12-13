@@ -182,6 +182,29 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
     return Results.Ok(devices);
 }).RequireRateLimiting("admin");
 
+
+app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
+{
+    if (!HasAdminKey(request, adminKey))
+    {
+        await RecordAuditAsync(connectionString, "admin_auth_failed", request, id);
+        return Results.Unauthorized();
+    }
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var delete = db.CreateCommand();
+    delete.CommandText = "DELETE FROM Devices WHERE Id = $id;";
+    delete.Parameters.AddWithValue("$id", id);
+    var changed = await delete.ExecuteNonQueryAsync();
+
+    if (changed == 0)
+        return Results.NotFound(new { error = "Device was not found." });
+
+    await RecordAuditAsync(connectionString, "device_revoked", request, id);
+    return Results.Ok(new { status = "revoked", deviceId = id });
+}).RequireRateLimiting("admin");
+
 app.MapGet("/api/audit", async (HttpRequest request) =>
 {
     if (!HasAdminKey(request, adminKey))
