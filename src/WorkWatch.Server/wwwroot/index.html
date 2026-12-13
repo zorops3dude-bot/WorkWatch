@@ -59,6 +59,8 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 <section id="onlineTiles" class="tiles"><p class="muted">Connect to view devices.</p></section>
 <div class="section-title"><h2>Offline devices</h2><span class="muted">Compact status list</span></div>
 <section id="offlineList" class="offline-list"><p class="muted">No data yet.</p></section>
+<div class="section-title"><h2>Administrator audit log</h2><span class="muted">Latest 100 events</span></div>
+<section class="panel" aria-live="polite"><div id="auditList" class="offline-list"><p class="muted">Connect to view audit events.</p></div></section>
 <footer>WorkWatch prototype · Connectivity status only. This dashboard does not capture screens, record keystrokes, or monitor employee departures. Keep monitoring disclosed and authorised.</footer>
 </main>
 <script>
@@ -82,6 +84,23 @@ function offlineCard(device){
  last.textContent='Last seen: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Never');
  item.append(title,last);return item;
 }
+async function loadAudit(key){
+ const list=document.getElementById('auditList');
+ try{
+  const response=await fetch('/api/audit',{headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
+  if(!response.ok)throw new Error('Audit request failed ('+response.status+')');
+  const events=await response.json();
+  list.replaceChildren();
+  if(!events.length){list.textContent='No audit events recorded yet.';return;}
+  events.forEach(event=>{
+   const item=document.createElement('div');item.className='offline-item';
+   const title=document.createElement('strong');title.textContent=safeText(event.eventType).replaceAll('_',' ');
+   const detail=document.createElement('div');detail.className='muted';detail.style.marginTop='5px';
+   detail.textContent=new Date(event.occurredUtc).toLocaleString()+' · '+safeText(event.sourceIp)+(event.targetDeviceId?' · Device '+safeText(event.targetDeviceId):'');
+   item.append(title,detail);list.append(item);
+  });
+ }catch(error){list.textContent=error.message;}
+}
 async function loadDevices(){
  const key=keyInput.value.trim();
  if(!key){message.textContent='Enter your administrator key first.';return;}
@@ -100,6 +119,7 @@ async function loadDevices(){
   if(offline.length)offline.forEach(d=>offlineList.append(offlineCard(d)));
   else offlineList.textContent='No offline devices.';
   message.textContent='Updated at '+new Date().toLocaleTimeString();
+  await loadAudit(key);
  }catch(error){message.textContent='Could not load devices: '+error.message;}
 }
 document.getElementById('connect').addEventListener('click',()=>{
