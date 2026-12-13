@@ -4,6 +4,17 @@
 
 Replace the temporary shared administrator key with individual administrator accounts and revocable server-side sessions. This is a prerequisite for any LAN, phone, or Android TV access. The server must remain bound to 127.0.0.1:5080 throughout this migration.
 
+## Current implementation status
+
+The following backend primitives have been added, but they are not yet connected to HTTP endpoints or the dashboard:
+
+- `AdminPasswordHasher`: versioned PBKDF2-SHA256 password records with unique random salts and fixed-time verification.
+- `AdminSessionTokens`: high-entropy URL-safe opaque tokens and SHA-256 token hashing.
+- `AdminSessionStore`: SQLite persistence of token hashes, expiry checks, revocation, and cleanup.
+- `AdminAccountStore`: one-time first-administrator creation, normalised usernames, stored password records, and credential verification.
+
+The existing shared administrator key remains the active authentication mechanism until the complete replacement is implemented and tested. These primitives alone do not make WorkWatch ready for LAN, phone, or TV access. CI must pass against the latest commit before these changes are considered verified.
+
 ## Compatibility and data preservation
 
 - Preserve the existing Devices and AuditEvents tables and all registered-device, last-seen, revoked-device, and audit history.
