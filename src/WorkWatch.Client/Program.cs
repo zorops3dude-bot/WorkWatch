@@ -64,10 +64,10 @@ internal static class Program
             return;
         }
 
-        Application.Run(new TrayStatusForm(serverUri, settings.DeviceToken));
+        Application.Run(new TrayStatusForm(serverUri, settings.DeviceToken, configPath));
     }
 
-    private static void SaveSettings(string configPath, ClientSettings settings)
+    internal static void SaveSettings(string configPath, ClientSettings settings)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
         var protectedToken = ProtectToken(settings.DeviceToken);
@@ -100,8 +100,13 @@ internal sealed class SetupForm : Form
     private readonly Label _error = new() { Left = 18, Top = 202, Width = 420, Height = 38, ForeColor = Color.Firebrick };
     public ClientSettings? Settings { get; private set; }
 
-    public SetupForm()
+    public SetupForm(ClientSettings? existingSettings = null)
     {
+        if (existingSettings is not null)
+        {
+            _server.Text = existingSettings.ServerUrl;
+            _token.Text = existingSettings.DeviceToken;
+        }
         Text = "WorkWatch first-time setup";
         Width = 480;
         Height = 310;
@@ -150,16 +155,18 @@ internal sealed class SetupForm : Form
 
 internal sealed class TrayStatusForm : Form
 {
-    private readonly Uri _serverUri;
-    private readonly string _deviceToken;
+    private Uri _serverUri;
+    private string _deviceToken;
+    private readonly string _configPath;
     private readonly HttpClient _http = new();
     private readonly NotifyIcon _trayIcon;
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _heartbeatTimer;
     private bool _checking;
 
-    public TrayStatusForm(Uri serverUri, string deviceToken)
+    public TrayStatusForm(Uri serverUri, string deviceToken, string configPath)
     {
+        _configPath = configPath;
         _serverUri = new Uri(serverUri.ToString().TrimEnd('/') + "/");
         _deviceToken = deviceToken;
 
@@ -180,6 +187,7 @@ internal sealed class TrayStatusForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open WorkWatch", null, (_, _) => ShowWindow());
         menu.Items.Add("Check connection now", null, async (_, _) => await SendHeartbeatAsync());
+        menu.Items.Add("Reconfigure this device...", null, (_, _) => ReconfigureDevice());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit WorkWatch", null, (_, _) => Close());
 
@@ -206,6 +214,28 @@ internal sealed class TrayStatusForm : Form
             _trayIcon.Dispose();
             _http.Dispose();
         };
+    }
+
+    private void ReconfigureDevice()
+    {
+        using var setup = new SetupForm(new ClientSettings(_serverUri.ToString(), _deviceToken));
+        setup.Text = "WorkWatch device configuration";
+        if (setup.ShowDialog(this) != DialogResult.OK || setup.Settings is null)
+            return;
+
+        try
+        {
+            Program.SaveSettings(_configPath, setup.Settings);
+            _serverUri = new Uri(setup.Settings.ServerUrl.TrimEnd('/') + "/");
+            _deviceToken = setup.Settings.DeviceToken;
+            SetStatus("Configuration saved — checking connection...", false);
+            _ = SendHeartbeatAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Could not save WorkWatch configuration: " + ex.Message,
+                "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void ShowWindow()
