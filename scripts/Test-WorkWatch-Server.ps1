@@ -73,12 +73,21 @@ try {
         throw "API responses must include Cache-Control: no-store."
     }
 
+    $oversizedBody = [System.Net.Http.StringContent]::new(('x' * 20000), [System.Text.Encoding]::UTF8, "application/json")
+    $oversizedResponse = $client.PostAsync($baseUrl + "api/devices", $oversizedBody).GetAwaiter().GetResult()
+    if ([int]$oversizedResponse.StatusCode -ne 413) { throw "Requests larger than 16 KB must be rejected with HTTP 413." }
+
     $wrongKeyRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/devices")
     $wrongKeyRequest.Headers.Add("X-WorkWatch-Admin-Key", "incorrect-test-key")
     $wrongKeyResponse = $client.SendAsync($wrongKeyRequest).GetAwaiter().GetResult()
     if ([int]$wrongKeyResponse.StatusCode -ne 401) { throw "Invalid administrator key should return HTTP 401." }
 
     $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
+    $longNameJson = '{"displayName":"' + ('A' * 101) + '"}'
+    $longNameContent = [System.Net.Http.StringContent]::new($longNameJson, [System.Text.Encoding]::UTF8, "application/json")
+    $longNameResponse = $client.PostAsync($baseUrl + "api/devices", $longNameContent).GetAwaiter().GetResult()
+    if ([int]$longNameResponse.StatusCode -ne 400) { throw "Device names longer than 100 characters must be rejected with HTTP 400." }
+
     $registrationJson = '{"displayName":"CI Smoke Test Laptop"}'
     $registrationContent = [System.Net.Http.StringContent]::new($registrationJson, [System.Text.Encoding]::UTF8, "application/json")
     $registrationResponse = $client.PostAsync($baseUrl + "api/devices", $registrationContent).GetAwaiter().GetResult()
@@ -137,7 +146,7 @@ try {
         throw "A previously revoked device must not be revocable a second time."
     }
 
-    Write-Host "PASS: health, strict CSP, admin authentication, registration, heartbeat, online status, audit history, soft device revocation, and revoked-token rejection."
+    Write-Host "PASS: health, strict CSP, request-size limits, input validation, admin authentication, registration, heartbeat, online status, audit history, soft device revocation, and revoked-token rejection."
 }
 finally {
     $client.Dispose()
