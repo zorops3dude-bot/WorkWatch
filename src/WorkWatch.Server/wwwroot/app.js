@@ -194,7 +194,11 @@ document.getElementById('lock').addEventListener('click',()=>{
  onlineTiles.textContent='Dashboard locked. Enter the administrator key to reconnect.';
  offlineList.textContent='Dashboard locked.';
  document.getElementById('auditList').textContent='Dashboard locked.';
- document.getElementById('registrationResult').textContent='';
- message.textContent='Dashboard locked. The administrator key has been cleared from this page.';
+ document.getElementById('historyList').textContent='Dashboard locked.';
+ const historyButton=document.getElementById('history');
+ historyButton.dataset.visible='false';
+ historyButton.textContent='Show revoked devices';
+ document.getElementById('registrationResult').replaceChildren();
+ message.textContent='Dashboard locked. The administrator key and displayed device tokens have been cleared from this page.';
 });
 keyInput.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('connect').click();});
