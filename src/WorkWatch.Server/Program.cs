@@ -38,10 +38,13 @@ await using (var connection = new SqliteConnection(connectionString))
 
 var app = builder.Build();
 
-app.MapGet("/", () => Results.Ok(new
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/api/health", () => Results.Ok(new
 {
     service = "WorkWatch",
-    milestone = "device-status",
+    milestone = "device-status-dashboard",
     status = "running"
 }));
 
