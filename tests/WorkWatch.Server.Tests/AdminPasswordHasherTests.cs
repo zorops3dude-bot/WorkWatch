@@ -1,3 +1,4 @@
+using Xunit;
 using WorkWatch.Server.Security;
 
 namespace WorkWatch.Server.Tests;
