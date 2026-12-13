@@ -94,6 +94,41 @@ await using (var connection = new SqliteConnection(connectionString))
 
 var app = builder.Build();
 
+// Reject unexpected Host headers to reduce DNS-rebinding risk. The service is
+// deliberately local-only and accepts only its documented loopback addresses.
+app.Use(async (context, next) =>
+{
+    var host = context.Request.Host;
+    var validHost = (host.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                     host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) &&
+                    (host.Port is null || host.Port == 5080);
+    if (!validHost)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsync("Invalid host.");
+        return;
+    }
+
+    // Browser requests carrying an Origin must be same-origin. This supplements
+    // the custom admin header and prevents cross-site browser requests.
+    if (context.Request.Headers.TryGetValue("Origin", out var origins) &&
+        !Microsoft.Extensions.Primitives.StringValues.IsNullOrEmpty(origins))
+    {
+        var originText = origins.ToString();
+        var expectedOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
+        if (!Uri.TryCreate(originText, UriKind.Absolute, out var origin) ||
+            !string.Equals(origin.GetLeftPart(UriPartial.Authority), expectedOrigin,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("Cross-origin requests are not allowed.");
+            return;
+        }
+    }
+
+    await next();
+});
+
 // Baseline browser security headers. Dashboard JavaScript and CSS are external,
 // allowing scripts to run only from this origin. Inline style attributes are avoided.
 app.Use(async (context, next) =>
@@ -107,8 +142,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] =
         "default-src 'self'; script-src 'self'; style-src 'self'; " +
         "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
-    if (context.Request.Path.StartsWithSegments("/api"))
-        context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.CacheControl = "no-store";
     await next();
 });
 
