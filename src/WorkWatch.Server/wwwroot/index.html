@@ -33,7 +33,7 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 </head>
 <body>
 <main>
-<header class="top"><div><h1>WorkWatch</h1><p class="sub">Company device connectivity dashboard</p></div><button class="secondary" id="refresh">Refresh now</button></header>
+<header class="top"><div><h1>WorkWatch</h1><p class="sub">Company device connectivity dashboard</p></div><div class="controls"><button class="secondary" id="lock">Lock dashboard</button><button class="secondary" id="refresh">Refresh now</button></div></header>
 <section class="panel">
 <div class="controls">
 <div><label for="adminKey">Administrator key</label><input id="adminKey" type="password" autocomplete="off" placeholder="Enter your WorkWatch admin key"></div>
@@ -186,6 +186,20 @@ document.getElementById('register').addEventListener('click',async()=>{
   document.getElementById('deviceName').value='';
   await loadDevices();
  }catch(error){result.textContent='Could not register device: '+error.message;}
+});
+document.getElementById('lock').addEventListener('click',()=>{
+ if(timer){clearInterval(timer);timer=null;}
+ keyInput.value='';
+ previousOnline.clear();
+ recentlyDisconnectedUntil.clear();
+ document.getElementById('total').textContent='—';
+ document.getElementById('online').textContent='—';
+ document.getElementById('offline').textContent='—';
+ onlineTiles.textContent='Dashboard locked. Enter the administrator key to reconnect.';
+ offlineList.textContent='Dashboard locked.';
+ document.getElementById('auditList').textContent='Dashboard locked.';
+ document.getElementById('registrationResult').textContent='';
+ message.textContent='Dashboard locked. The administrator key has been cleared from this page.';
 });
 keyInput.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('connect').click();});
 </script>
