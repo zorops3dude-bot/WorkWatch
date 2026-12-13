@@ -41,6 +41,14 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 </div>
 <p class="hint">The key stays in this page's memory and is not saved in browser storage. Use only over a trusted HTTPS connection when accessing from another device.</p>
 <div id="message" role="status">Enter your admin key to load registered devices.</div>
+<hr style="border:0;border-top:1px solid #30394f;margin:18px 0">
+<h2 style="font-size:18px;margin:0 0 12px">Register an authorised laptop</h2>
+<div class="controls">
+<div><label for="deviceName">Device display name</label><input id="deviceName" maxlength="100" autocomplete="off" placeholder="e.g. Office Laptop 01"></div>
+<button id="register">Register device</button>
+</div>
+<p class="hint">Register only company devices whose users have been informed. The device token appears once; copy it into that laptop's WorkWatch client configuration and keep it private.</p>
+<div id="registrationResult" class="hint" role="status" aria-live="polite"></div>
 </section>
 <section class="stats" aria-live="polite">
 <div class="stat"><span class="muted">Registered devices</span><strong id="total">—</strong></div>
@@ -99,6 +107,27 @@ document.getElementById('connect').addEventListener('click',()=>{
  loadDevices();timer=setInterval(loadDevices,15000);
 });
 document.getElementById('refresh').addEventListener('click',loadDevices);
+document.getElementById('register').addEventListener('click',async()=>{
+ const key=keyInput.value.trim();
+ const name=document.getElementById('deviceName').value.trim();
+ const result=document.getElementById('registrationResult');
+ if(!key){result.textContent='Enter the administrator key first.';return;}
+ if(!name){result.textContent='Enter a device display name.';return;}
+ result.textContent='Registering…';
+ try{
+  const response=await fetch('/api/devices',{method:'POST',headers:{'Content-Type':'application/json','X-WorkWatch-Admin-Key':key},body:JSON.stringify({displayName:name}),cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok){result.textContent=data.error||'Registration failed.';return;}
+  result.replaceChildren();
+  const notice=document.createElement('p');notice.textContent='Device registered. Save this token now; it will not be shown again:';
+  const token=document.createElement('textarea');token.readOnly=true;token.rows=3;token.style.width='100%';token.style.marginTop='8px';token.value=data.deviceToken;
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy device token';copy.style.marginTop='8px';
+  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.deviceToken);copy.textContent='Copied';}catch{token.focus();token.select();copy.textContent='Select and copy the token';}});
+  result.append(notice,token,copy);
+  document.getElementById('deviceName').value='';
+  await loadDevices();
+ }catch(error){result.textContent='Could not register device: '+error.message;}
+});
 keyInput.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('connect').click();});
 </script>
 </body>
