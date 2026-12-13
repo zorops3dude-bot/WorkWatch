@@ -25,7 +25,7 @@ This is a development prototype. CI builds and automated smoke tests do not mean
 - The client does not install itself, start automatically with Windows, or run as a Windows service.
 - There is no screen viewing, screen recording, keystroke logging, employee attendance tracking, or departure inference.
 - Device revocation and one-time token rotation are implemented; replaced and revoked tokens are rejected immediately.
-- After rotating a device token, close WorkWatch on that device, remove `%APPDATA%\\WorkWatch\\client.json`, and reopen the client to enter the new token in its visible setup window.
+- The client tray menu includes **Reconfigure this device...** so an authorised user can update the server URL or replacement token without manually deleting its settings file. The saved token remains protected with Windows DPAPI.
 
 ## Agreed scope and privacy boundaries
 
