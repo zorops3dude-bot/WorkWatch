@@ -8,7 +8,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - [ ] Replace the shared administrator key with individual administrator accounts, strong password hashing, secure sessions, and a recovery process.
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
 - [ ] Add an audit log for administrator sign-ins and device registration/management actions. Never log passwords, administrator keys, bearer tokens, or full secret values.
-- [x] Provide an administrator-key protected device revocation action; revoking deletes the device record and immediately invalidates its token.
+- [x] Provide an administrator-key protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
 - [ ] Add a safe token replacement/re-enrolment workflow and review credential lifecycle controls.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
 - [ ] Configure backups and test database restoration.
@@ -23,7 +23,14 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - Administrator endpoints have a per-IP rate limit of 20 requests per minute.
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
 - The dashboard keeps the administrator key in page memory and does not save it in browser storage.
-- Administrators can revoke an authorised device from its dashboard tile/list; the action is audited and the old token stops working.
+- Administrators can revoke an authorised device from its dashboard tile/list; the record is retained, the action is audited, and the old token stops working.
+- The server generates a fresh administrator key each time the local launcher starts. Treat that key as a password: do not paste it into chats, screenshots, tickets, or source control. Restart the local server to rotate it if it may have been exposed.
+
+## Current limitations
+
+- Administrator access still uses one temporary shared key, not individual accounts or managed sessions.
+- Audit history currently displays the latest 100 events; a retention and export policy is still needed.
+- Device records are retained after revocation, but there is not yet a dedicated revoked-device history screen.
 
 ## Not yet ready
 
