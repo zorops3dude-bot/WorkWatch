@@ -41,6 +41,18 @@ try {
 
     if (-not $healthy) { throw "Server did not become healthy within 20 seconds." }
 
+    $badHostRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/health")
+    $badHostRequest.Headers.Host = "attacker.example"
+    $badHostResponse = $client.SendAsync($badHostRequest).GetAwaiter().GetResult()
+    if ([int]$badHostResponse.StatusCode -ne 400) { throw "Unexpected Host headers must be rejected." }
+
+    $crossOriginRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/devices")
+    $crossOriginRequest.Headers.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
+    $crossOriginRequest.Headers.Add("Origin", "https://attacker.example")
+    $crossOriginRequest.Content = [System.Net.Http.StringContent]::new('{"displayName":"Cross Origin Test"}', [System.Text.Encoding]::UTF8, "application/json")
+    $crossOriginResponse = $client.SendAsync($crossOriginRequest).GetAwaiter().GetResult()
+    if ([int]$crossOriginResponse.StatusCode -ne 403) { throw "Cross-origin browser requests must be rejected." }
+
     foreach ($header in @("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Content-Security-Policy", "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy")) {
         if (-not $health.Headers.Contains($header)) { throw "Missing security response header: $header" }
     }
@@ -56,6 +68,9 @@ try {
     $dashboardHtml = $dashboardResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
     if (-not $dashboardResponse.IsSuccessStatusCode -or $dashboardHtml -notmatch '<script src="/app.js" defer></script>' -or $dashboardHtml -notmatch '<link rel="stylesheet" href="/styles.css">') {
         throw "Dashboard must load its external JavaScript and stylesheet."
+    }
+    if (-not $dashboardResponse.Headers.CacheControl -or -not $dashboardResponse.Headers.CacheControl.NoStore) {
+        throw "Dashboard HTML must include Cache-Control: no-store."
     }
     if ($dashboardHtml -match '<script>') { throw "Dashboard must not contain inline script blocks." }
     if ($dashboardHtml -match '\sstyle\s*=') { throw "Dashboard must not contain inline style attributes." }
