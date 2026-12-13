@@ -22,7 +22,7 @@ function deviceCard(device){
 function offlineCard(device){
  const item=document.createElement('div');item.className='offline-item';
  const title=document.createElement('strong');title.textContent=safeText(device.displayName);
- const last=document.createElement('div');last.className='muted';last.style.marginTop='5px';
+ const last=document.createElement('div');last.className='muted';last.className='muted compact-gap';
  last.textContent='Last seen: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Never');
  item.append(title,last);
  if(recentlyDisconnectedUntil.has(device.id)){const recent=document.createElement('div');recent.className='recent-label';recent.textContent='Recently disconnected';item.append(recent);}
@@ -42,7 +42,7 @@ async function revokeDevice(device){
 function revokeButton(device){
  const button=document.createElement('button');
  button.type='button';button.className='secondary';button.textContent='Revoke device';
- button.style.marginTop='12px';button.style.background='#472b36';button.style.borderColor='#8b4658';
+ button.classList.add('revoke-button');
  button.addEventListener('click',event=>{event.stopPropagation();revokeDevice(device);});
  return button;
 }
@@ -57,7 +57,7 @@ async function loadAudit(key){
   events.forEach(event=>{
    const item=document.createElement('div');item.className='offline-item';
    const title=document.createElement('strong');title.textContent=safeText(event.eventType).replaceAll('_',' ');
-   const detail=document.createElement('div');detail.className='muted';detail.style.marginTop='5px';
+   const detail=document.createElement('div');detail.className='muted';detail.className='muted compact-gap';
    detail.textContent=new Date(event.occurredUtc).toLocaleString()+' · '+safeText(event.sourceIp)+(event.targetDeviceId?' · Device '+safeText(event.targetDeviceId):'');
    item.append(title,detail);list.append(item);
   });
@@ -87,7 +87,7 @@ async function loadDevices(){
   else onlineTiles.textContent='No devices are currently online.';
   if(offline.length)offline.forEach(d=>{
    const item=offlineCard(d);
-   if(recentlyDisconnectedUntil.has(d.id)){item.style.borderColor='#d6a64c';item.title='Recently disconnected';}
+   if(recentlyDisconnectedUntil.has(d.id)){item.classList.add('recently-disconnected');item.title='Recently disconnected';}
    offlineList.append(item);
   });
   else offlineList.textContent='No offline devices.';
@@ -113,8 +113,8 @@ document.getElementById('register').addEventListener('click',async()=>{
   if(!response.ok){result.textContent=data.error||'Registration failed.';return;}
   result.replaceChildren();
   const notice=document.createElement('p');notice.textContent='Device registered. Save this token now; it will not be shown again:';
-  const token=document.createElement('textarea');token.readOnly=true;token.rows=3;token.style.width='100%';token.style.marginTop='8px';token.value=data.deviceToken;
-  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy device token';copy.style.marginTop='8px';
+  const token=document.createElement('textarea');token.readOnly=true;token.rows=3;token.className='token-output';token.value=data.deviceToken;
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy device token';copy.className='token-copy';
   copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.deviceToken);copy.textContent='Copied';}catch{token.focus();token.select();copy.textContent='Select and copy the token';}});
   result.append(notice,token,copy);
   document.getElementById('deviceName').value='';
