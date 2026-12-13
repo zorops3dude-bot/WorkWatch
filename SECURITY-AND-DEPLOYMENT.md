@@ -8,6 +8,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 - [ ] Replace the temporary shared administrator key with individual administrator accounts, strong password hashing, managed sessions, CSRF protection, and a documented recovery process before any network access.
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
 - [x] Add an audit log for device registration/management actions and failed administrator authentication. Never log passwords, administrator keys, bearer tokens, or full secret values. Successful administrator sign-in auditing remains part of the account migration.
+- [x] Reject unexpected HTTP Host headers and browser requests with a cross-origin Origin header; send no-store cache directives for dashboard and API responses.
 - [ ] Add and test CSRF protection and secure cookie/session settings as part of the administrator-account migration.
 - [x] Provide an administrator-key protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
 - [x] Add administrator-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
@@ -19,7 +20,9 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 
 ## Current safeguards
 
-- The server binds to localhost only.
+- The server binds to localhost only and rejects unexpected Host headers (only `127.0.0.1` or `localhost` on the documented port are accepted).
+- Requests carrying a browser `Origin` header must match the server origin; cross-origin browser requests are rejected.
+- Dashboard HTML, assets, and API responses use `Cache-Control: no-store`.
 - Device tokens are stored as SHA-256 hashes in the database.
 - Administrator endpoints have a per-IP rate limit of 20 requests per minute.
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
@@ -37,4 +40,4 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 
 ## Not yet ready
 
-The current shared-key authentication is a development-stage safeguard, not a production identity system. Rate limiting does not replace authentication, HTTPS, authorisation, or audit logging. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
+The current shared-key authentication is a development-stage safeguard, not a production identity system. Host/Origin checks and rate limiting are additional safeguards; they do not replace individual authentication, HTTPS, authorisation, or audit logging. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
