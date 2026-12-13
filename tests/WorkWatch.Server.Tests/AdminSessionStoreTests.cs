@@ -1,0 +1,126 @@
+using Microsoft.Data.Sqlite;
+using WorkWatch.Server.Security;
+using Xunit;
+
+namespace WorkWatch.Server.Tests;
+
+public sealed class AdminSessionStoreTests
+{
+    private static string NewDatabasePath() =>
+        Path.Combine(Path.GetTempPath(), "workwatch-session-" + Guid.NewGuid().ToString("N") + ".db");
+
+    [Fact]
+    public async Task CreateAndValidate_StoresOnlyTokenHashAndExpiresAtExpectedTime()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var now = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+
+            var session = await store.CreateAsync("admin-1", TimeSpan.FromHours(2), now);
+
+            Assert.Equal(now.AddHours(2), session.ExpiresUtc);
+            Assert.True(await store.IsValidAsync(session.Token, now.AddHours(1)));
+            Assert.False(await store.IsValidAsync(session.Token, now.AddHours(2)));
+
+            await using var db = new SqliteConnection(connectionString);
+            await db.OpenAsync();
+            var query = db.CreateCommand();
+            query.CommandText = "SELECT TokenHash FROM AdminSessions;";
+            var storedHash = (string?)await query.ExecuteScalarAsync();
+            Assert.NotNull(storedHash);
+            Assert.Equal(64, storedHash!.Length);
+            Assert.DoesNotContain(session.Token, storedHash);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Revoke_InvalidatesSessionAndIsIdempotent()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var session = await store.CreateAsync("admin-1", TimeSpan.FromHours(1));
+
+            Assert.True(await store.RevokeAsync(session.Token));
+            Assert.False(await store.IsValidAsync(session.Token));
+            Assert.False(await store.RevokeAsync(session.Token));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task ExpiredAndRevokedSessionsCanBePurged()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var now = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+            var expired = await store.CreateAsync("admin-1", TimeSpan.FromMinutes(1), now);
+            var active = await store.CreateAsync("admin-1", TimeSpan.FromHours(1), now);
+            await store.RevokeAsync(active.Token, now);
+
+            Assert.Equal(2, await store.DeleteExpiredAsync(now.AddMinutes(2)));
+            Assert.False(await store.IsValidAsync(expired.Token, now.AddMinutes(2)));
+            Assert.False(await store.IsValidAsync(active.Token, now.AddMinutes(2)));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Create_RejectsMissingUserId(string userId)
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.CreateAsync(userId, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Create_RejectsExcessiveLifetime()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                store.CreateAsync("admin-1", TimeSpan.FromHours(13)));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+}
