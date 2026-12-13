@@ -11,7 +11,7 @@ The first working development milestone is implemented in the repository:
 - Random per-device bearer tokens; only SHA-256 token hashes are stored.
 - Windows client with a visible setup window, normal application window, and clearly named WorkWatch system-tray icon.
 - Device heartbeat every 15 seconds and online/offline status based on a 45-second threshold.
-- Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, device revocation, and administrator audit events.
+- Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, device revocation, one-time device-token rotation, and administrator audit events.
 - GitHub Actions builds and publishes self-contained Windows x64 server and client packages.
 - Server API smoke tests run in CI.
 
@@ -24,8 +24,8 @@ This is a development prototype. CI builds and automated smoke tests do not mean
 - Administrator access currently uses a shared development key, not individual administrator accounts.
 - The client does not install itself, start automatically with Windows, or run as a Windows service.
 - There is no screen viewing, screen recording, keystroke logging, employee attendance tracking, or departure inference.
-- Device revocation is implemented; revoked tokens are rejected on the next heartbeat.
-- Notifications and token replacement/re-enrolment are not implemented yet.
+- Device revocation and one-time token rotation are implemented; replaced and revoked tokens are rejected immediately.
+- After rotating a device token, close WorkWatch on that device, remove `%APPDATA%\\WorkWatch\\client.json`, and reopen the client to enter the new token in its visible setup window.
 
 ## Agreed scope and privacy boundaries
 
