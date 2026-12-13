@@ -37,7 +37,7 @@ function offlineCard(device){
  const title=document.createElement('strong');title.textContent=safeText(device.displayName);
  const last=document.createElement('div');last.className='muted';last.className='muted compact-gap';
  last.textContent='Last seen: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Never');
- item.append(title,last);
+ item.append(title,last,rotateButton(device),revokeButton(device));
  if(recentlyDisconnectedUntil.has(device.id)){const recent=document.createElement('div');recent.className='recent-label';recent.textContent='Recently disconnected';item.append(recent);}
  return item;
 }
