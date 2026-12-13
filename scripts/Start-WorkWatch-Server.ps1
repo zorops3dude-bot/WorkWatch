@@ -8,7 +8,15 @@ if (-not (Test-Path $serverExe)) {
 $dataDirectory = Join-Path $env:LOCALAPPDATA "WorkWatch"
 New-Item -ItemType Directory -Path $dataDirectory -Force | Out-Null
 
-$bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48)
+# Compatible with Windows PowerShell 5.1 (Windows 10).
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 48
+try {
+    $rng.GetBytes($bytes)
+}
+finally {
+    $rng.Dispose()
+}
 $adminKey = [Convert]::ToBase64String($bytes)
 
 $env:WorkWatch__AdminKey = $adminKey
