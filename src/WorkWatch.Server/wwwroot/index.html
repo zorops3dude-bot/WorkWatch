@@ -83,7 +83,7 @@ function deviceCard(device){
  const details=document.createElement('div');details.className='tile-details';
  const id=document.createElement('p');id.textContent='Device ID: '+safeText(device.id);
  const created=document.createElement('p');created.textContent='Registered: '+(device.createdUtc?new Date(device.createdUtc).toLocaleString():'Unknown');
- details.append(id,created);card.append(title,status,last,details);return card;
+ details.append(id,created);card.append(title,status,last,details,revokeButton(device));return card;
 }
 function offlineCard(device){
  const item=document.createElement('div');item.className='offline-item';
@@ -93,6 +93,24 @@ function offlineCard(device){
  item.append(title,last);
  if(recentlyDisconnectedUntil.has(device.id)){const recent=document.createElement('div');recent.className='recent-label';recent.textContent='Recently disconnected';item.append(recent);}
  return item;
+}
+
+async function revokeDevice(device){
+ const key=keyInput.value.trim();
+ if(!key||!confirm('Revoke '+safeText(device.displayName)+'? Its saved client token will stop working.'))return;
+ try{
+  const response=await fetch('/api/devices/'+encodeURIComponent(device.id),{method:'DELETE',headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
+  if(!response.ok)throw new Error(response.status===404?'Device no longer exists.':'Revocation failed ('+response.status+').');
+  message.textContent='Device revoked. Its client token can no longer check in.';
+  await loadDevices();
+ }catch(error){message.textContent=error.message;}
+}
+function revokeButton(device){
+ const button=document.createElement('button');
+ button.type='button';button.className='secondary';button.textContent='Revoke device';
+ button.style.marginTop='12px';button.style.background='#472b36';button.style.borderColor='#8b4658';
+ button.addEventListener('click',event=>{event.stopPropagation();revokeDevice(device);});
+ return button;
 }
 async function loadAudit(key){
  const list=document.getElementById('auditList');
