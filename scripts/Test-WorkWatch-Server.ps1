@@ -69,6 +69,9 @@ try {
             if ($appJs -notmatch 'inactivityLimitMs=15\*60\*1000' -or $appJs -notmatch 'Dashboard automatically locked after 15 minutes of inactivity') {
                 throw "Dashboard must automatically lock after 15 minutes of inactivity."
             }
+            if ($appJs -notmatch 'rotate-token' -or $appJs -notmatch 'Rotate token') {
+                throw "Dashboard must expose the device-token rotation control."
+            }
         }
     }
 
@@ -104,6 +107,23 @@ try {
     if (-not $heartbeatResponse.IsSuccessStatusCode) { throw "Device heartbeat failed: $([int]$heartbeatResponse.StatusCode)" }
 
     $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
+    $rotateResponse = $client.PostAsync($baseUrl + "api/devices/" + $registration.id + "/rotate-token", $null).GetAwaiter().GetResult()
+    if (-not $rotateResponse.IsSuccessStatusCode) { throw "Device token rotation failed: $([int]$rotateResponse.StatusCode)" }
+    $rotated = $rotateResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($rotated.deviceToken)) { throw "Token rotation did not return a replacement token." }
+
+    $client.DefaultRequestHeaders.Remove("X-WorkWatch-Admin-Key") | Out-Null
+    $oldTokenRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/heartbeat")
+    $oldTokenRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $oldTokenResponse = $client.SendAsync($oldTokenRequest).GetAwaiter().GetResult()
+    if ([int]$oldTokenResponse.StatusCode -ne 401) { throw "The previous token must stop working immediately after rotation." }
+
+    $newTokenRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/heartbeat")
+    $newTokenRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $rotated.deviceToken)
+    $newTokenResponse = $client.SendAsync($newTokenRequest).GetAwaiter().GetResult()
+    if (-not $newTokenResponse.IsSuccessStatusCode) { throw "Replacement device token should be accepted." }
+
+    $client.DefaultRequestHeaders.Add("X-WorkWatch-Admin-Key", $env:WorkWatch__AdminKey)
     $devicesResponse = $client.GetAsync($baseUrl + "api/devices").GetAwaiter().GetResult()
     $devices = $devicesResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     if (-not $devicesResponse.IsSuccessStatusCode -or @($devices).Count -ne 1 -or -not $devices[0].online) {
@@ -116,7 +136,7 @@ try {
         throw "Audit endpoint did not return expected registration and failed-authentication events."
     }
     $types = @($events | ForEach-Object { $_.eventType })
-    if ($types -notcontains "device_registered" -or $types -notcontains "admin_auth_failed") {
+    if ($types -notcontains "device_registered" -or $types -notcontains "admin_auth_failed" -or $types -notcontains "device_token_rotated") {
         throw "Audit log is missing expected event types."
     }
 
@@ -124,7 +144,7 @@ try {
     if (-not $revokeResponse.IsSuccessStatusCode) { throw "Device revocation failed: $([int]$revokeResponse.StatusCode)" }
 
     $revokedHeartbeatRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/heartbeat")
-    $revokedHeartbeatRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $revokedHeartbeatRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $rotated.deviceToken)
     $revokedHeartbeat = $client.SendAsync($revokedHeartbeatRequest).GetAwaiter().GetResult()
     if ([int]$revokedHeartbeat.StatusCode -ne 401) { throw "A revoked device token should return HTTP 401." }
 
@@ -148,7 +168,7 @@ try {
         throw "A previously revoked device must not be revocable a second time."
     }
 
-    Write-Host "PASS: health, strict CSP, request-size limits, input validation, admin authentication, registration, heartbeat, online status, audit history, soft device revocation, and revoked-token rejection."
+    Write-Host "PASS: health, strict CSP, request-size limits, input validation, admin authentication, registration, heartbeat, online status, audit history, device-token rotation, soft revocation, and revoked-token rejection."
 }
 finally {
     $client.Dispose()
