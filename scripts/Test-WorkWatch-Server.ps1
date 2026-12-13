@@ -128,8 +128,16 @@ try {
     if (@($finalEvents | ForEach-Object { $_.eventType }) -notcontains "device_revoked") {
         throw "Audit log is missing device_revoked."
     }
+    if (@($finalEvents | Where-Object { $_.eventType -eq "device_revoked" -and $_.targetDeviceId -eq $registration.id }).Count -ne 1) {
+        throw "Revocation audit history must retain the revoked device ID."
+    }
 
-    Write-Host "PASS: health, admin authentication, registration, heartbeat, online status, audit log, device revocation, and revoked-token rejection."
+    $repeatRevoke = $client.DeleteAsync($baseUrl + "api/devices/" + $registration.id).GetAwaiter().GetResult()
+    if ([int]$repeatRevoke.StatusCode -ne 404) {
+        throw "A previously revoked device must not be revocable a second time."
+    }
+
+    Write-Host "PASS: health, strict CSP, admin authentication, registration, heartbeat, online status, audit history, soft device revocation, and revoked-token rejection."
 }
 finally {
     $client.Dispose()
