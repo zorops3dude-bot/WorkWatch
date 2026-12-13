@@ -55,6 +55,14 @@ public sealed class AdminPasswordHasherTests
     }
 
     [Fact]
+    public void Verify_RejectsOversizedPasswordInput()
+    {
+        var record = AdminPasswordHasher.Create("correct horse battery staple");
+
+        Assert.False(AdminPasswordHasher.Verify(new string('x', 257), record));
+    }
+
+    [Fact]
     public void Create_RejectsPasswordsAboveMaximumLength()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => AdminPasswordHasher.Create(new string('x', 257)));
