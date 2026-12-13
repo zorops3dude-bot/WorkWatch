@@ -21,13 +21,24 @@ internal static class Program
         {
             try
             {
-                settings = JsonSerializer.Deserialize<ClientSettings>(
+                var stored = JsonSerializer.Deserialize<StoredClientSettings>(
                     File.ReadAllText(configPath),
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                if (stored is not null && !string.IsNullOrWhiteSpace(stored.ProtectedDeviceToken))
+                {
+                    settings = new ClientSettings(stored.ServerUrl, UnprotectToken(stored.ProtectedDeviceToken));
+                }
+                else if (stored is not null && !string.IsNullOrWhiteSpace(stored.DeviceToken))
+                {
+                    // Migrate older development settings that stored the token as plain text.
+                    settings = new ClientSettings(stored.ServerUrl, stored.DeviceToken);
+                    SaveSettings(configPath, settings);
+                }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not read WorkWatch settings: " + ex.Message,
+                MessageBox.Show("Could not read or decrypt WorkWatch settings: " + ex.Message,
                     "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -39,8 +50,7 @@ internal static class Program
             if (setup.ShowDialog() != DialogResult.OK || setup.Settings is null)
                 return;
             settings = setup.Settings;
-            Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
-            File.WriteAllText(configPath, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+            SaveSettings(configPath, settings);
         }
 
         if (!Uri.TryCreate(settings.ServerUrl, UriKind.Absolute, out var serverUri) ||
@@ -55,9 +65,32 @@ internal static class Program
 
         Application.Run(new TrayStatusForm(serverUri, settings.DeviceToken));
     }
+
+    private static void SaveSettings(string configPath, ClientSettings settings)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+        var protectedToken = ProtectToken(settings.DeviceToken);
+        var stored = new StoredClientSettings(settings.ServerUrl, protectedToken);
+        File.WriteAllText(configPath, JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static string ProtectToken(string token)
+    {
+        var bytes = Encoding.UTF8.GetBytes(token);
+        var protectedBytes = ProtectedData.Protect(bytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
+        return Convert.ToBase64String(protectedBytes);
+    }
+
+    private static string UnprotectToken(string protectedToken)
+    {
+        var protectedBytes = Convert.FromBase64String(protectedToken);
+        var bytes = ProtectedData.Unprotect(protectedBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
+        return Encoding.UTF8.GetString(bytes);
+    }
 }
 
 internal sealed record ClientSettings(string ServerUrl, string DeviceToken);
+internal sealed record StoredClientSettings(string ServerUrl, string? ProtectedDeviceToken, string? DeviceToken = null);
 
 internal sealed class SetupForm : Form
 {
