@@ -5,10 +5,10 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 ## Before enabling access from phones, Android TV, or other PCs
 
 - [ ] Deploy behind HTTPS with a valid certificate. Do not send administrator keys or device tokens over plain HTTP on a network.
-- [ ] Replace the shared administrator key with individual administrator accounts, strong password hashing, secure sessions, CSRF protection, and a recovery process.
+- [ ] Replace the temporary shared administrator key with individual administrator accounts, strong password hashing, managed sessions, CSRF protection, and a documented recovery process before any network access.
 - [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
-- [ ] Add an audit log for administrator sign-ins and device registration/management actions. Never log passwords, administrator keys, bearer tokens, or full secret values.
-- [ ] Add CSRF protection and secure cookie/session settings as part of the administrator-account migration.
+- [x] Add an audit log for device registration/management actions and failed administrator authentication. Never log passwords, administrator keys, bearer tokens, or full secret values. Successful administrator sign-in auditing remains part of the account migration.
+- [ ] Add and test CSRF protection and secure cookie/session settings as part of the administrator-account migration.
 - [x] Provide an administrator-key protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
 - [x] Add administrator-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
@@ -32,7 +32,7 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 
 - Administrator access still uses one temporary shared key, not individual accounts or managed sessions.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
-- Device records are retained after revocation, but there is not yet a dedicated revoked-device history screen.
+- Revoked-device records are retained and visible in the dashboard history section. Locking the dashboard clears the displayed history and any one-time device tokens.
 - Administrator authentication is still based on one shared development key; individual accounts and managed sessions are not yet implemented.
 
 ## Not yet ready
