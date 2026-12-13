@@ -1,8 +1,23 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy("admin", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 // Keep the first milestone local-only. Configure a trusted HTTPS reverse proxy
 // before allowing connections from other devices on the company network.
@@ -40,6 +55,7 @@ var app = builder.Build();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRateLimiter();
 
 app.MapGet("/api/health", () => Results.Ok(new
 {
@@ -85,7 +101,7 @@ app.MapPost("/api/devices", async (HttpRequest request) =>
         displayName,
         deviceToken
     });
-});
+}).RequireRateLimiting("admin");
 
 app.MapPost("/api/heartbeat", async (HttpRequest request) =>
 {
@@ -145,7 +161,7 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
     }
 
     return Results.Ok(devices);
-});
+}).RequireRateLimiting("admin");
 
 app.Run("http://127.0.0.1:5080");
 
