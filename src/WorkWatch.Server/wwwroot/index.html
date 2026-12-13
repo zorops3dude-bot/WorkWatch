@@ -5,31 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10131d">
 <title>WorkWatch Dashboard</title>
-<style>
-:root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif;background:#10131d;color:#f2f4fb}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top left,#242c49 0,#10131d 48%);padding:clamp(16px,3vw,38px)}
-main{max-width:1500px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-h1{font-size:clamp(27px,4vw,42px);margin:0}.sub{color:#aab2c8;margin:8px 0 24px}
-.panel{background:#191f2e;border:1px solid #30394f;border-radius:16px;padding:18px;margin-bottom:20px}
-label{display:block;color:#bac3d8;font-size:13px;margin-bottom:8px}
-input,button{font:inherit;border-radius:10px;border:1px solid #3b4660;padding:12px;background:#101624;color:#f2f4fb}
-input{width:min(100%,440px)}button{cursor:pointer;background:#6c75e8;border-color:#6c75e8;font-weight:650}button.secondary{background:#242d42;border-color:#3b4660}
-.controls{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.hint,.muted{color:#aab2c8;font-size:13px}.hint{margin:12px 0 0}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}
-.stat{background:#191f2e;border:1px solid #30394f;border-radius:14px;padding:16px}.stat strong{display:block;font-size:clamp(24px,3vw,34px);margin-top:6px}
-.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:28px 0 12px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
-.tile{background:#1a2434;border:1px solid #34465d;border-radius:15px;padding:18px;min-height:135px;cursor:pointer;transition:transform .15s ease,border-color .15s ease}.tile:focus-visible{outline:2px solid #9aa3ff;outline-offset:3px}.tile.expanded{grid-column:1/-1;min-height:210px;border-color:#8d96ff;transform:scale(1.01)}.tile-details{display:none}.tile.expanded .tile-details{display:block}.recent-label{color:#f3c978;font-size:12px;font-weight:700;margin-top:8px}.tile.recently-disconnected{border-color:#d6a64c;box-shadow:0 0 0 1px #d6a64c inset}
-.tile h3{margin:0 0 12px;font-size:19px;overflow-wrap:anywhere}.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.07em}
-.dot{width:8px;height:8px;border-radius:50%;background:#36d399}.offline .dot{background:#8992a6}
-.tile p{color:#bac3d8;font-size:13px;margin:10px 0 0;overflow-wrap:anywhere}
-.offline-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px}
-.offline-item{background:#191f2e;border:1px solid #30394f;border-radius:10px;padding:12px;color:#c3cada;font-size:14px}
-#message{margin-top:12px;min-height:20px;color:#f3c978;font-size:13px}
-footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
-@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}.controls input{width:100%}.controls>div{width:100%}}
-@media(min-width:1500px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
-</style>
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <main>
@@ -41,8 +17,8 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 </div>
 <p class="hint">The key stays in this page's memory and is not saved in browser storage. Use only over a trusted HTTPS connection when accessing from another device.</p>
 <div id="message" role="status">Enter your admin key to load registered devices.</div>
-<hr style="border:0;border-top:1px solid #30394f;margin:18px 0">
-<h2 style="font-size:18px;margin:0 0 12px">Register an authorised laptop</h2>
+<hr class="panel-divider">
+<h2 class="panel-heading">Register an authorised laptop</h2>
 <div class="controls">
 <div><label for="deviceName">Device display name</label><input id="deviceName" maxlength="100" autocomplete="off" placeholder="e.g. Office Laptop 01"></div>
 <button id="register">Register device</button>
@@ -63,145 +39,6 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 <section class="panel" aria-live="polite"><div id="auditList" class="offline-list"><p class="muted">Connect to view audit events.</p></div></section>
 <footer>WorkWatch prototype · Connectivity status only. This dashboard does not capture screens, record keystrokes, or monitor employee departures. Keep monitoring disclosed and authorised.</footer>
 </main>
-<script>
-const keyInput=document.getElementById('adminKey');
-const message=document.getElementById('message');
-const onlineTiles=document.getElementById('onlineTiles');
-const offlineList=document.getElementById('offlineList');
-let timer=null;
-const previousOnline=new Map();
-const recentlyDisconnectedUntil=new Map();
-function safeText(value){return String(value??'');}
-function deviceCard(device){
- const card=document.createElement('article');card.className='tile';card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label','Expand device '+safeText(device.displayName));
- card.addEventListener('click',()=>{card.classList.toggle('expanded');card.setAttribute('aria-expanded',card.classList.contains('expanded')?'true':'false');});
- card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click();}});
- 
- const title=document.createElement('h3');title.textContent=safeText(device.displayName);
- const status=document.createElement('span');status.className='status';status.innerHTML='<span class="dot"></span> Online';
- const last=document.createElement('p');last.textContent='Last check-in: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Not yet received');
- const details=document.createElement('div');details.className='tile-details';
- const id=document.createElement('p');id.textContent='Device ID: '+safeText(device.id);
- const created=document.createElement('p');created.textContent='Registered: '+(device.createdUtc?new Date(device.createdUtc).toLocaleString():'Unknown');
- details.append(id,created);card.append(title,status,last,details,revokeButton(device));return card;
-}
-function offlineCard(device){
- const item=document.createElement('div');item.className='offline-item';
- const title=document.createElement('strong');title.textContent=safeText(device.displayName);
- const last=document.createElement('div');last.className='muted';last.style.marginTop='5px';
- last.textContent='Last seen: '+(device.lastSeenUtc?new Date(device.lastSeenUtc).toLocaleString():'Never');
- item.append(title,last);
- if(recentlyDisconnectedUntil.has(device.id)){const recent=document.createElement('div');recent.className='recent-label';recent.textContent='Recently disconnected';item.append(recent);}
- return item;
-}
-
-async function revokeDevice(device){
- const key=keyInput.value.trim();
- if(!key||!confirm('Revoke '+safeText(device.displayName)+'? Its saved client token will stop working.'))return;
- try{
-  const response=await fetch('/api/devices/'+encodeURIComponent(device.id),{method:'DELETE',headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
-  if(!response.ok)throw new Error(response.status===404?'Device no longer exists.':'Revocation failed ('+response.status+').');
-  message.textContent='Device revoked. Its client token can no longer check in.';
-  await loadDevices();
- }catch(error){message.textContent=error.message;}
-}
-function revokeButton(device){
- const button=document.createElement('button');
- button.type='button';button.className='secondary';button.textContent='Revoke device';
- button.style.marginTop='12px';button.style.background='#472b36';button.style.borderColor='#8b4658';
- button.addEventListener('click',event=>{event.stopPropagation();revokeDevice(device);});
- return button;
-}
-async function loadAudit(key){
- const list=document.getElementById('auditList');
- try{
-  const response=await fetch('/api/audit',{headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
-  if(!response.ok)throw new Error('Audit request failed ('+response.status+')');
-  const events=await response.json();
-  list.replaceChildren();
-  if(!events.length){list.textContent='No audit events recorded yet.';return;}
-  events.forEach(event=>{
-   const item=document.createElement('div');item.className='offline-item';
-   const title=document.createElement('strong');title.textContent=safeText(event.eventType).replaceAll('_',' ');
-   const detail=document.createElement('div');detail.className='muted';detail.style.marginTop='5px';
-   detail.textContent=new Date(event.occurredUtc).toLocaleString()+' · '+safeText(event.sourceIp)+(event.targetDeviceId?' · Device '+safeText(event.targetDeviceId):'');
-   item.append(title,detail);list.append(item);
-  });
- }catch(error){list.textContent=error.message;}
-}
-async function loadDevices(){
- const key=keyInput.value.trim();
- if(!key){message.textContent='Enter your administrator key first.';return;}
- try{
-  const response=await fetch('/api/devices',{headers:{'X-WorkWatch-Admin-Key':key},cache:'no-store'});
-  if(response.status===401){message.textContent='Access denied. Check the administrator key.';return;}
-  if(!response.ok)throw new Error('Server error '+response.status);
-  const devices=await response.json();
-  const now=Date.now();
-  devices.forEach(device=>{
-   const wasOnline=previousOnline.get(device.id);
-   if(wasOnline===true&&!device.online)recentlyDisconnectedUntil.set(device.id,now+5*60*1000);
-   previousOnline.set(device.id,!!device.online);
-  });
-  for(const [id,until] of recentlyDisconnectedUntil){if(until<=now)recentlyDisconnectedUntil.delete(id);}
-  const online=devices.filter(d=>d.online),offline=devices.filter(d=>!d.online);
-  document.getElementById('total').textContent=devices.length;
-  document.getElementById('online').textContent=online.length;
-  document.getElementById('offline').textContent=offline.length;
-  onlineTiles.replaceChildren();offlineList.replaceChildren();
-  if(online.length)online.forEach(d=>onlineTiles.append(deviceCard(d)));
-  else onlineTiles.textContent='No devices are currently online.';
-  if(offline.length)offline.forEach(d=>{
-   const item=offlineCard(d);
-   if(recentlyDisconnectedUntil.has(d.id)){item.style.borderColor='#d6a64c';item.title='Recently disconnected';}
-   offlineList.append(item);
-  });
-  else offlineList.textContent='No offline devices.';
-  message.textContent='Updated at '+new Date().toLocaleTimeString();
-  await loadAudit(key);
- }catch(error){message.textContent='Could not load devices: '+error.message;}
-}
-document.getElementById('connect').addEventListener('click',()=>{
- if(timer)clearInterval(timer);
- loadDevices();timer=setInterval(loadDevices,15000);
-});
-document.getElementById('refresh').addEventListener('click',loadDevices);
-document.getElementById('register').addEventListener('click',async()=>{
- const key=keyInput.value.trim();
- const name=document.getElementById('deviceName').value.trim();
- const result=document.getElementById('registrationResult');
- if(!key){result.textContent='Enter the administrator key first.';return;}
- if(!name){result.textContent='Enter a device display name.';return;}
- result.textContent='Registering…';
- try{
-  const response=await fetch('/api/devices',{method:'POST',headers:{'Content-Type':'application/json','X-WorkWatch-Admin-Key':key},body:JSON.stringify({displayName:name}),cache:'no-store'});
-  const data=await response.json();
-  if(!response.ok){result.textContent=data.error||'Registration failed.';return;}
-  result.replaceChildren();
-  const notice=document.createElement('p');notice.textContent='Device registered. Save this token now; it will not be shown again:';
-  const token=document.createElement('textarea');token.readOnly=true;token.rows=3;token.style.width='100%';token.style.marginTop='8px';token.value=data.deviceToken;
-  const copy=document.createElement('button');copy.type='button';copy.textContent='Copy device token';copy.style.marginTop='8px';
-  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.deviceToken);copy.textContent='Copied';}catch{token.focus();token.select();copy.textContent='Select and copy the token';}});
-  result.append(notice,token,copy);
-  document.getElementById('deviceName').value='';
-  await loadDevices();
- }catch(error){result.textContent='Could not register device: '+error.message;}
-});
-document.getElementById('lock').addEventListener('click',()=>{
- if(timer){clearInterval(timer);timer=null;}
- keyInput.value='';
- previousOnline.clear();
- recentlyDisconnectedUntil.clear();
- document.getElementById('total').textContent='—';
- document.getElementById('online').textContent='—';
- document.getElementById('offline').textContent='—';
- onlineTiles.textContent='Dashboard locked. Enter the administrator key to reconnect.';
- offlineList.textContent='Dashboard locked.';
- document.getElementById('auditList').textContent='Dashboard locked.';
- document.getElementById('registrationResult').textContent='';
- message.textContent='Dashboard locked. The administrator key has been cleared from this page.';
-});
-keyInput.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('connect').click();});
-</script>
+<script src="/app.js" defer></script>
 </body>
 </html>
