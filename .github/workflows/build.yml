@@ -21,6 +21,10 @@ jobs:
         run: dotnet restore src/WorkWatch.Server/WorkWatch.Server.csproj
       - name: Build server
         run: dotnet build src/WorkWatch.Server/WorkWatch.Server.csproj --no-restore --configuration Release
+      - name: Restore security tests
+        run: dotnet restore tests/WorkWatch.Server.Tests/WorkWatch.Server.Tests.csproj
+      - name: Run security tests
+        run: dotnet test tests/WorkWatch.Server.Tests/WorkWatch.Server.Tests.csproj --no-restore --configuration Release
       - name: Publish Windows server package
         run: dotnet publish src/WorkWatch.Server/WorkWatch.Server.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/WorkWatch-Server-win-x64
       - name: Add local server launcher to package
