@@ -154,6 +154,12 @@ try {
         throw "Revoked device should no longer appear in the device list."
     }
 
+    $historyResponse = $client.GetAsync($baseUrl + "api/devices/history").GetAwaiter().GetResult()
+    $history = $historyResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $historyResponse.IsSuccessStatusCode -or @($history).Count -ne 1 -or $history[0].id -ne $registration.id -or -not $history[0].revokedUtc) {
+        throw "Revoked device history must retain the revoked device and its timestamp."
+    }
+
     $finalAuditResponse = $client.GetAsync($baseUrl + "api/audit").GetAwaiter().GetResult()
     $finalEvents = $finalAuditResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     if (@($finalEvents | ForEach-Object { $_.eventType }) -notcontains "device_revoked") {
@@ -168,7 +174,7 @@ try {
         throw "A previously revoked device must not be revocable a second time."
     }
 
-    Write-Host "PASS: health, strict CSP, request-size limits, input validation, admin authentication, registration, heartbeat, online status, audit history, device-token rotation, soft revocation, and revoked-token rejection."
+    Write-Host "PASS: health, strict CSP, request-size limits, input validation, admin authentication, registration, heartbeat, online status, audit history, device-token rotation, soft revocation, revoked-device history, and revoked-token rejection."
 }
 finally {
     $client.Dispose()
