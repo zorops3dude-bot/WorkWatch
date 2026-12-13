@@ -55,6 +55,19 @@ Open the repository's [GitHub Actions](https://github.com/zorops3dude-bot/WorkWa
 
 Artifacts are temporary CI downloads and expire after 14 days. They are not signed installers. Only use packages from a successful run of this repository.
 
+### Start the packaged local server
+
+1. Extract `WorkWatch-Server-win-x64` into a folder on the server PC.
+2. Right-click `Start-WorkWatch-Server.ps1` and run it with PowerShell, or open PowerShell in that folder and run:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\Start-WorkWatch-Server.ps1
+   ```
+3. Copy the one-time administrator key shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`.
+4. Keep the PowerShell window open while using WorkWatch. Press Ctrl+C to stop it.
+
+The packaged launcher creates a fresh administrator key and stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server still listens only on localhost. This package does not enable phone, Android TV, or other-PC access.
+
 ## Local development
 
 Requirements: Windows 10 and .NET 8 SDK.
