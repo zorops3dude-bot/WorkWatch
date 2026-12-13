@@ -72,7 +72,7 @@ try {
             if ($appJs -notmatch 'rotate-token' -or $appJs -notmatch 'Rotate token') {
                 throw "Dashboard must expose the device-token rotation control."
             }
-            if (-not $appJs.Contains("historyList').textContent='Dashboard locked.") -or -not $appJs.Contains("registrationResult').replaceChildren()")) {
+            if (-not $appJs.Contains("historyList').textContent='Dashboard locked.") -or -not $appJs.Contains("registrationResult').replaceChildren()") {
                 throw "Locking the dashboard must clear revoked-device history and any displayed one-time device token."
             }
         }
