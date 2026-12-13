@@ -45,7 +45,7 @@ public sealed class AdminSessionStoreTests
     public async Task Revoke_InvalidatesSessionAndIsIdempotent()
     {
         var path = NewDatabasePath();
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         try
         {
             var store = new AdminSessionStore(connectionString);
@@ -66,7 +66,7 @@ public sealed class AdminSessionStoreTests
     public async Task ExpiredAndRevokedSessionsCanBePurged()
     {
         var path = NewDatabasePath();
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         try
         {
             var store = new AdminSessionStore(connectionString);
@@ -92,7 +92,7 @@ public sealed class AdminSessionStoreTests
     public async Task Create_RejectsMissingUserId(string userId)
     {
         var path = NewDatabasePath();
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         try
         {
             var store = new AdminSessionStore(connectionString);
@@ -110,7 +110,7 @@ public sealed class AdminSessionStoreTests
     public async Task Create_RejectsExcessiveLifetime()
     {
         var path = NewDatabasePath();
-        var connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         try
         {
             var store = new AdminSessionStore(connectionString);
