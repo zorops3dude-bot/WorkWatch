@@ -27,7 +27,7 @@ Individual administrator accounts and browser sessions have now been integrated 
 - Requests carrying a browser `Origin` header must match the server origin; cross-origin browser requests are rejected.
 - Dashboard HTML, assets, and API responses use `Cache-Control: no-store`.
 - Device tokens are stored as SHA-256 hashes in the database.
-- Administrator endpoints have a per-IP rate limit of 20 requests per minute.
+- Dashboard management endpoints have a per-IP limit of 60 requests per minute; first-run setup and login have a separate 10-requests-per-minute limit.
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
 - Administrator passwords and session tokens are not saved in browser storage. Session cookies are HttpOnly and CSRF tokens are held only as needed for requests.
 - Administrators can revoke an authorised device from its dashboard tile/list; the record is retained, the action is audited, and the old token stops working.
