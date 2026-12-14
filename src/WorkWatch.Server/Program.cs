@@ -100,6 +100,18 @@ var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connecti
 await adminAccountStore.InitializeAsync();
 await adminSessionStore.InitializeAsync();
 
+var setupSecret = await adminAccountStore.HasAnyAdministratorAsync()
+    ? null
+    : WorkWatch.Server.Security.OneTimeSetupSecret.Create();
+if (setupSecret is not null)
+{
+    Console.WriteLine();
+    Console.WriteLine("WorkWatch first-run administrator setup secret (displayed once for this server run):");
+    Console.WriteLine(setupSecret.Secret);
+    Console.WriteLine("Open the dashboard on this PC to create the first administrator.");
+    Console.WriteLine();
+}
+
 var app = builder.Build();
 
 // Reject unexpected Host headers to reduce DNS-rebinding risk. The service is
@@ -157,6 +169,109 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();
+
+// First-run setup and individual administrator sessions are introduced alongside
+// the legacy dashboard login. The legacy routes remain active until the dashboard
+// migration and its end-to-end tests are complete.
+app.MapPost("/api/auth/setup", async (HttpRequest request) =>
+{
+    if (!HasSameOrigin(request))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (setupSecret is null || await adminAccountStore.HasAnyAdministratorAsync())
+        return Results.Conflict(new { error = "Initial administrator setup is already complete." });
+
+    var input = await request.ReadFromJsonAsync<SetupAdministratorRequest>();
+    if (input is null || !IsValidUsername(input.Username) ||
+        input.Password is null || input.Password.Length is < 12 or > 256 ||
+        !setupSecret.TryConsume(input.SetupSecret))
+        return Results.BadRequest(new { error = "Setup details or one-time setup secret are invalid." });
+
+    bool created;
+    try
+    {
+        created = await adminAccountStore.TryCreateFirstAdministratorAsync(input.Username, input.Password);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "Choose a valid username and password." });
+    }
+
+    if (!created)
+        return Results.Conflict(new { error = "An administrator account already exists." });
+
+    var account = await adminAccountStore.FindByUsernameAsync(input.Username);
+    if (account is null)
+        return Results.Problem("Administrator account was created but could not be loaded.");
+
+    var session = await adminSessionStore.CreateAsync(account.Id, TimeSpan.FromHours(12));
+    var csrfToken = CreateCsrfToken();
+    SetAdminCookies(request, session.Token, session.ExpiresUtc, csrfToken);
+    await RecordAuditAsync(connectionString, "admin_account_created", request);
+    await RecordAuditAsync(connectionString, "admin_signed_in", request);
+    return Results.Ok(new { username = account.Username, role = account.Role, csrfToken });
+}).RequireRateLimiting("admin");
+
+app.MapPost("/api/auth/login", async (HttpRequest request) =>
+{
+    if (!HasSameOrigin(request))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var input = await request.ReadFromJsonAsync<AdministratorLoginRequest>();
+    if (input is null || string.IsNullOrWhiteSpace(input.Username) ||
+        input.Password is null || input.Username.Length > 64 || input.Password.Length > 256)
+    {
+        await RecordAuditAsync(connectionString, "admin_sign_in_failed", request);
+        return Results.Unauthorized();
+    }
+
+    var account = await adminAccountStore.AuthenticateAsync(input.Username, input.Password);
+    if (account is null)
+    {
+        await RecordAuditAsync(connectionString, "admin_sign_in_failed", request);
+        return Results.Unauthorized();
+    }
+
+    var session = await adminSessionStore.CreateAsync(account.Id, TimeSpan.FromHours(12));
+    var csrfToken = CreateCsrfToken();
+    SetAdminCookies(request, session.Token, session.ExpiresUtc, csrfToken);
+    await RecordAuditAsync(connectionString, "admin_signed_in", request);
+    return Results.Ok(new { username = account.Username, role = account.Role, csrfToken });
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/auth/session", async (HttpRequest request) =>
+{
+    var token = request.Cookies["ww_admin_session"];
+    var userId = token is null ? null : await adminSessionStore.GetAdminUserIdAsync(token);
+    var account = userId is null ? null : await adminAccountStore.FindByIdAsync(userId);
+    if (account is null || account.IsDisabled)
+    {
+        ClearAdminCookies(request);
+        return Results.Unauthorized();
+    }
+
+    var csrfToken = request.Cookies["ww_csrf"];
+    if (string.IsNullOrEmpty(csrfToken))
+    {
+        csrfToken = CreateCsrfToken();
+        SetCsrfCookie(request, csrfToken);
+    }
+    return Results.Ok(new { username = account.Username, role = account.Role, csrfToken });
+});
+
+app.MapPost("/api/auth/logout", async (HttpRequest request) =>
+{
+    if (!HasSameOrigin(request) || !HasValidCsrf(request))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var token = request.Cookies["ww_admin_session"];
+    if (!string.IsNullOrEmpty(token))
+    {
+        if (await adminSessionStore.RevokeAsync(token))
+            await RecordAuditAsync(connectionString, "admin_signed_out", request);
+    }
+    ClearAdminCookies(request);
+    return Results.Ok(new { status = "signed_out" });
+}).RequireRateLimiting("admin");
 
 app.MapGet("/api/health", () => Results.Ok(new
 {
@@ -393,6 +508,84 @@ app.MapGet("/api/devices/history", async (HttpRequest request) =>
 
 app.Run("http://127.0.0.1:5080");
 
+static bool IsValidUsername(string? username)
+{
+    if (string.IsNullOrWhiteSpace(username))
+        return false;
+    var value = username.Trim();
+    if (value.Length is < 3 or > 64)
+        return false;
+    return value.All(character =>
+        character is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-' or '@');
+}
+
+static bool HasSameOrigin(HttpRequest request)
+{
+    var originText = request.Headers.Origin.ToString();
+    if (string.IsNullOrWhiteSpace(originText) ||
+        !Uri.TryCreate(originText, UriKind.Absolute, out var origin))
+        return false;
+    var expectedOrigin = $"{request.Scheme}://{request.Host}";
+    return string.Equals(origin.GetLeftPart(UriPartial.Authority), expectedOrigin,
+        StringComparison.OrdinalIgnoreCase);
+}
+
+static string CreateCsrfToken()
+{
+    var bytes = RandomNumberGenerator.GetBytes(32);
+    return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+static bool HasValidCsrf(HttpRequest request)
+{
+    var cookie = request.Cookies["ww_csrf"];
+    var header = request.Headers["X-WorkWatch-CSRF"].ToString();
+    if (string.IsNullOrEmpty(cookie) || string.IsNullOrEmpty(header))
+        return false;
+    return CryptographicOperations.FixedTimeEquals(
+        Encoding.UTF8.GetBytes(cookie), Encoding.UTF8.GetBytes(header));
+}
+
+static void SetAdminCookies(HttpRequest request, string sessionToken, DateTimeOffset expiresUtc, string csrfToken)
+{
+    request.HttpContext.Response.Cookies.Append("ww_admin_session", sessionToken, new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = request.IsHttps,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        Expires = expiresUtc
+    });
+    SetCsrfCookie(request, csrfToken);
+}
+
+static void SetCsrfCookie(HttpRequest request, string csrfToken)
+{
+    request.HttpContext.Response.Cookies.Append("ww_csrf", csrfToken, new CookieOptions
+    {
+        HttpOnly = false,
+        Secure = request.IsHttps,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        Expires = DateTimeOffset.UtcNow.AddHours(12)
+    });
+}
+
+static void ClearAdminCookies(HttpRequest request)
+{
+    var options = new CookieOptions
+    {
+        HttpOnly = true,
+        Secure = request.IsHttps,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        Expires = DateTimeOffset.UnixEpoch
+    };
+    request.HttpContext.Response.Cookies.Delete("ww_admin_session", options);
+    options.HttpOnly = false;
+    request.HttpContext.Response.Cookies.Delete("ww_csrf", options);
+}
+
 static async Task RecordAuditAsync(
     string connectionString,
     string eventType,
@@ -447,3 +640,6 @@ record RevokedDevice(
     DateTimeOffset CreatedUtc,
     DateTimeOffset? LastSeenUtc,
     DateTimeOffset? RevokedUtc);
+
+record SetupAdministratorRequest(string SetupSecret, string Username, string Password);
+record AdministratorLoginRequest(string Username, string Password);
