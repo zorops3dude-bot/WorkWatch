@@ -37,6 +37,44 @@ public sealed class AdminAccountStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task<bool> HasAnyAdministratorAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync(cancellationToken);
+        var command = db.CreateCommand();
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM AdminUsers);";
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) == 1;
+    }
+
+    public async Task<AdminAccountRecord?> FindByIdAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 128)
+            return null;
+
+        await using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync(cancellationToken);
+        var query = db.CreateCommand();
+        query.CommandText = """
+            SELECT Id, UsernameNormalized, PasswordAlgorithm, PasswordIterations,
+                   PasswordSalt, PasswordHash, Role, CreatedUtc, IsDisabled
+            FROM AdminUsers WHERE Id = $id LIMIT 1;
+            """;
+        query.Parameters.AddWithValue("$id", id);
+        await using var reader = await query.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+
+        return new AdminAccountRecord(
+            reader.GetString(0),
+            reader.GetString(1),
+            new AdminPasswordHash(reader.GetString(2), reader.GetInt32(3), reader.GetString(4), reader.GetString(5)),
+            reader.GetString(6),
+            DateTimeOffset.Parse(reader.GetString(7)),
+            reader.GetBoolean(8));
+    }
+
     public async Task<bool> TryCreateFirstAdministratorAsync(
         string username,
         string password,
