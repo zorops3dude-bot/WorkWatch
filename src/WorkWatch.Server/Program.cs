@@ -26,13 +26,6 @@ builder.Services.AddRateLimiter(options =>
 // Keep the first milestone local-only. Configure a trusted HTTPS reverse proxy
 // before allowing connections from other devices on the company network.
 var databasePath = builder.Configuration["WorkWatch:DatabasePath"] ?? "workwatch.db";
-var adminKey = builder.Configuration["WorkWatch:AdminKey"];
-
-if (string.IsNullOrWhiteSpace(adminKey) || adminKey.Length < 32 || adminKey.Length > 256)
-{
-    throw new InvalidOperationException(
-        "Set WorkWatch__AdminKey to a random secret between 32 and 256 characters before starting the server.");
-}
 
 var connectionString = new SqliteConnectionStringBuilder
 {
@@ -169,10 +162,58 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();
+// Every device-management and audit endpoint requires an active administrator
+// session. Mutations additionally require a same-origin CSRF token.
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    var isAdminApi = path.StartsWithSegments("/api/devices") ||
+                     path.StartsWithSegments("/api/audit");
+    if (!isAdminApi)
+    {
+        await next();
+        return;
+    }
 
-// First-run setup and individual administrator sessions are introduced alongside
-// the legacy dashboard login. The legacy routes remain active until the dashboard
-// migration and its end-to-end tests are complete.
+    var sessionToken = context.Request.Cookies["ww_admin_session"];
+    var userId = sessionToken is null
+        ? null
+        : await adminSessionStore.GetAdminUserIdAsync(sessionToken, cancellationToken: context.RequestAborted);
+    var account = userId is null
+        ? null
+        : await adminAccountStore.FindByIdAsync(userId, context.RequestAborted);
+
+    if (account is null || account.IsDisabled ||
+        (account.Role != "Administrator" && account.Role != "ReadOnly"))
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    if (!HttpMethods.IsGet(context.Request.Method))
+    {
+        if (account.Role != "Administrator")
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        if (!HasSameOrigin(context.Request) || !HasValidCsrf(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+
+    await next();
+});
+
+
+// First-run setup and individual administrator sessions.
+app.MapGet("/api/auth/status", async () => Results.Ok(new
+{
+    setupRequired = !await adminAccountStore.HasAnyAdministratorAsync()
+}));
+
 app.MapPost("/api/auth/setup", async (HttpRequest request) =>
 {
     if (!HasSameOrigin(request))
@@ -282,13 +323,7 @@ app.MapGet("/api/health", () => Results.Ok(new
 
 app.MapPost("/api/devices", async (HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
-        return Results.Unauthorized();
-    }
-
-    var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
+var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
     if (input is null || string.IsNullOrWhiteSpace(input.DisplayName))
         return Results.BadRequest(new { error = "A device displayName is required." });
 
@@ -351,13 +386,7 @@ app.MapPost("/api/heartbeat", async (HttpRequest request) =>
 
 app.MapGet("/api/devices", async (HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
-        return Results.Unauthorized();
-    }
-
-    await using var db = new SqliteConnection(connectionString);
+await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var query = db.CreateCommand();
     query.CommandText = """
@@ -390,13 +419,7 @@ app.MapGet("/api/devices", async (HttpRequest request) =>
 
 app.MapPost("/api/devices/{id}/rotate-token", async (string id, HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request, id);
-        return Results.Unauthorized();
-    }
-
-    var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     var newHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newToken)));
 
     await using var db = new SqliteConnection(connectionString);
@@ -419,13 +442,7 @@ app.MapPost("/api/devices/{id}/rotate-token", async (string id, HttpRequest requ
 
 app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request, id);
-        return Results.Unauthorized();
-    }
-
-    await using var db = new SqliteConnection(connectionString);
+await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var revoke = db.CreateCommand();
     revoke.CommandText = """
@@ -446,13 +463,7 @@ app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
 
 app.MapGet("/api/audit", async (HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
-        return Results.Unauthorized();
-    }
-
-    await using var db = new SqliteConnection(connectionString);
+await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var query = db.CreateCommand();
     query.CommandText = """
@@ -479,13 +490,7 @@ app.MapGet("/api/audit", async (HttpRequest request) =>
 
 app.MapGet("/api/devices/history", async (HttpRequest request) =>
 {
-    if (!HasAdminKey(request, adminKey))
-    {
-        await RecordAuditAsync(connectionString, "admin_auth_failed", request);
-        return Results.Unauthorized();
-    }
-
-    await using var db = new SqliteConnection(connectionString);
+await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var query = db.CreateCommand();
     query.CommandText = """
@@ -606,12 +611,6 @@ static async Task RecordAuditAsync(
     insert.Parameters.AddWithValue("$targetDeviceId", (object?)targetDeviceId ?? DBNull.Value);
     await insert.ExecuteNonQueryAsync();
 }
-
-static bool HasAdminKey(HttpRequest request, string expected) =>
-    request.Headers.TryGetValue("X-WorkWatch-Admin-Key", out var supplied) &&
-    CryptographicOperations.FixedTimeEquals(
-        Encoding.UTF8.GetBytes(supplied.ToString()),
-        Encoding.UTF8.GetBytes(expected));
 
 static string? GetBearerToken(HttpRequest request)
 {
