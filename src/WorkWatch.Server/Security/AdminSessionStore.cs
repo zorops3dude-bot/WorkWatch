@@ -106,6 +106,45 @@ public sealed class AdminSessionStore
         return expires > (now ?? DateTimeOffset.UtcNow);
     }
 
+    public async Task<string?> GetAdminUserIdAsync(
+        string token,
+        DateTimeOffset? now = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(token))
+            return null;
+
+        string hash;
+        try
+        {
+            hash = AdminSessionTokens.Hash(token);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        await using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync(cancellationToken);
+        var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT AdminUserId, ExpiresUtc
+            FROM AdminSessions
+            WHERE TokenHash = $hash AND RevokedUtc IS NULL;
+            """;
+        command.Parameters.AddWithValue("$hash", hash);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+
+        var expiresText = reader.GetString(1);
+        if (!DateTimeOffset.TryParse(expiresText, out var expires) ||
+            expires <= (now ?? DateTimeOffset.UtcNow))
+            return null;
+
+        return reader.GetString(0);
+    }
+
     public async Task<bool> RevokeAsync(
         string token,
         DateTimeOffset? now = null,
