@@ -72,6 +72,17 @@ try {
     if (-not $dashboardResponse.Headers.CacheControl -or -not $dashboardResponse.Headers.CacheControl.NoStore) { throw "Dashboard HTML must include Cache-Control: no-store." }
     if ($dashboardHtml -match '<script>' -or $dashboardHtml -match '\sstyle\s*=') { throw "Dashboard must not contain inline scripts or styles." }
 
+    $recoveryScriptPath = Join-Path $ServerDirectory "Reset-WorkWatch-Administrator.ps1"
+    if (-not (Test-Path $recoveryScriptPath)) { throw "Packaged administrator recovery script is missing." }
+    $recoveryTokens = $null
+    $recoveryParseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($recoveryScriptPath, [ref]$recoveryTokens, [ref]$recoveryParseErrors) | Out-Null
+    if ($recoveryParseErrors.Count -gt 0) { throw "Packaged administrator recovery script has PowerShell syntax errors: $($recoveryParseErrors -join '; ')" }
+    $recoveryScriptText = Get-Content $recoveryScriptPath -Raw
+    if ($recoveryScriptText -notmatch '--reset-admin' -or $recoveryScriptText -notmatch 'TcpClient') {
+        throw "Packaged recovery script must invoke local recovery and refuse to run while the server is active."
+    }
+
     foreach ($asset in @("app.js", "styles.css")) {
         $assetResponse = $client.GetAsync($baseUrl + $asset).GetAwaiter().GetResult()
         if (-not $assetResponse.IsSuccessStatusCode) { throw "Dashboard asset failed to load: $asset" }
