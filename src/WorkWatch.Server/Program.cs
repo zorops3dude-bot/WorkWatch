@@ -16,7 +16,18 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 20,
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    options.AddPolicy("auth", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -250,7 +261,7 @@ app.MapPost("/api/auth/setup", async (HttpRequest request) =>
     await RecordAuditAsync(connectionString, "admin_account_created", request);
     await RecordAuditAsync(connectionString, "admin_signed_in", request);
     return Results.Ok(new { username = account.Username, role = account.Role, csrfToken });
-}).RequireRateLimiting("admin");
+}).RequireRateLimiting("auth");
 
 app.MapPost("/api/auth/login", async (HttpRequest request) =>
 {
@@ -285,7 +296,7 @@ app.MapPost("/api/auth/login", async (HttpRequest request) =>
     SetAdminCookies(request, session.Token, session.ExpiresUtc, csrfToken);
     await RecordAuditAsync(connectionString, "admin_signed_in", request);
     return Results.Ok(new { username = account.Username, role = account.Role, csrfToken });
-}).RequireRateLimiting("admin");
+}).RequireRateLimiting("auth");
 
 app.MapGet("/api/auth/session", async (HttpRequest request) =>
 {
