@@ -4,16 +4,17 @@ WorkWatch is currently intended for local testing on the administrator's own Win
 
 ## Before enabling access from phones, Android TV, or other PCs
 
-The administrator-account migration is being implemented against the [authentication migration plan](docs/ADMIN-AUTH-MIGRATION.md). The plan is not itself an implemented login system; keep network access disabled until its release gates pass.
+Individual administrator accounts and browser sessions have now been integrated for local use. See the [authentication migration plan](docs/ADMIN-AUTH-MIGRATION.md) for implementation details and remaining release gates. Keep network access disabled until HTTPS, recovery, deployment controls, and manual testing are complete.
 
 - [ ] Deploy behind HTTPS with a valid certificate. Do not send administrator keys or device tokens over plain HTTP on a network.
-- [ ] Replace the temporary shared administrator key with individual administrator accounts, strong password hashing, managed sessions, CSRF protection, and a documented recovery process before any network access.
-- [ ] Add role-based permissions so only authorised administrators can register, view, or manage devices.
-- [x] Add an audit log for device registration/management actions and failed administrator authentication. Never log passwords, administrator keys, bearer tokens, or full secret values. Successful administrator sign-in auditing remains part of the account migration.
+- [x] Replace the temporary shared administrator key with individual administrator accounts, PBKDF2-SHA256 password hashing, managed sessions, and CSRF protection for local dashboard use.
+- [ ] Define and test a documented local administrator recovery procedure before any network access.
+- [x] Enforce Administrator/ReadOnly role checks on dashboard API routes. First-run bootstrap currently creates an Administrator; account management and ReadOnly provisioning remain future work.
+- [x] Audit administrator account creation, successful/failed sign-ins, sign-outs, device registration, token rotation, and revocation. Never log passwords, setup secrets, session tokens, or device bearer tokens.
 - [x] Reject unexpected HTTP Host headers and browser requests with a cross-origin Origin header; send no-store cache directives for dashboard and API responses.
-- [ ] Add and test CSRF protection and secure cookie/session settings as part of the administrator-account migration.
-- [x] Provide an administrator-key protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
-- [x] Add administrator-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
+- [x] Add CSRF token validation, same-origin checks, HttpOnly session cookies, SameSite=Strict, and server-side session revocation. Secure cookies are enabled when HTTPS is used; local HTTP is not suitable for network deployment.
+- [x] Provide a session-protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
+- [x] Add session-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
 - [ ] Configure backups and test database restoration.
 - [ ] Publish a clear employee notice describing what WorkWatch collects, why it is collected, who can see it, and how long records are retained.
@@ -28,18 +29,18 @@ The administrator-account migration is being implemented against the [authentica
 - Device tokens are stored as SHA-256 hashes in the database.
 - Administrator endpoints have a per-IP rate limit of 20 requests per minute.
 - The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
-- The dashboard keeps the administrator key in page memory and does not save it in browser storage.
+- Administrator passwords and session tokens are not saved in browser storage. Session cookies are HttpOnly and CSRF tokens are held only as needed for requests.
 - Administrators can revoke an authorised device from its dashboard tile/list; the record is retained, the action is audited, and the old token stops working.
 - Administrators can rotate an authorised device token from its dashboard tile/list. The new token is shown once, the previous token is immediately invalidated, and the action is audited. The authorised user can enter the replacement token through the client's visible **Reconfigure this device...** tray-menu action.
-- The server generates a fresh administrator key each time the local launcher starts. Treat that key as a password: do not paste it into chats, screenshots, tickets, or source control. Restart the local server to rotate it if it may have been exposed.
+- The server generates a one-time setup secret only when no administrator account exists. It is printed in the local server console and consumed when the first account is created.
 
 ## Current limitations
 
-- Administrator access still uses one temporary shared key, not individual accounts or managed sessions.
+- A local recovery procedure for lost administrator credentials has not yet been implemented or tested.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
 - Revoked-device records are retained and visible in the dashboard history section. Locking the dashboard clears the displayed history and any one-time device tokens.
-- Administrator authentication is still based on one shared development key; individual accounts and managed sessions are not yet implemented.
+- ReadOnly access is recognised by the API middleware, but there is not yet a supported workflow to provision ReadOnly accounts or manage administrator accounts.
 
 ## Not yet ready
 
-The current shared-key authentication is a development-stage safeguard, not a production identity system. Host/Origin checks and rate limiting are additional safeguards; they do not replace individual authentication, HTTPS, authorisation, or audit logging. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
+The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback, the setup secret is local-console based, and recovery, account management, backup/restore, firewall policy, employee notice, and manual testing remain outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
