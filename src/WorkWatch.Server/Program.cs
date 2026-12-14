@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 
@@ -8,6 +9,21 @@ using Microsoft.Data.Sqlite;
 // administrator sessions are cleared so the next normal start can issue setup once.
 if (args.Contains("--reset-admin", StringComparer.OrdinalIgnoreCase))
 {
+    using (var serverProbe = new TcpClient())
+    {
+        try
+        {
+            serverProbe.Connect("127.0.0.1", 5080);
+            Console.Error.WriteLine("The normal WorkWatch server is still running. Stop it before administrator recovery.");
+            Environment.ExitCode = 3;
+            return;
+        }
+        catch (SocketException)
+        {
+            // No listener is present on the local WorkWatch port.
+        }
+    }
+
     var recoveryDatabasePath = Environment.GetEnvironmentVariable("WorkWatch__DatabasePath") ?? "workwatch.db";
     if (!File.Exists(recoveryDatabasePath))
     {
