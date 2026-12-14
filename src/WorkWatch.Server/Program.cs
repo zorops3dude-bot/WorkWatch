@@ -92,6 +92,14 @@ await using (var connection = new SqliteConnection(connectionString))
     }
 }
 
+ 
+// Prepare the new administrator-account and session tables without changing
+// the active shared-key authentication until the complete login migration is ready.
+var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connectionString);
+var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
+await adminAccountStore.InitializeAsync();
+await adminSessionStore.InitializeAsync();
+
 var app = builder.Build();
 
 // Reject unexpected Host headers to reduce DNS-rebinding risk. The service is
