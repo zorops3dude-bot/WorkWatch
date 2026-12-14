@@ -6,6 +6,21 @@ if (-not (Test-Path $serverExe)) {
     throw "WorkWatch.Server.exe was not found beside this script."
 }
 
+$probe = [System.Net.Sockets.TcpClient]::new()
+$serverRunning = $false
+try {
+    $probe.Connect("127.0.0.1", 5080)
+    $serverRunning = $true
+}
+catch [System.Net.Sockets.SocketException] {
+}
+finally {
+    $probe.Dispose()
+}
+if ($serverRunning) {
+    throw "Stop the normal WorkWatch server before running administrator recovery."
+}
+
 $dataDirectory = Join-Path $env:LOCALAPPDATA "WorkWatch"
 $databasePath = Join-Path $dataDirectory "workwatch.db"
 if (-not (Test-Path $databasePath)) {
