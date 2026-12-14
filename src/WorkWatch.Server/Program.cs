@@ -3,6 +3,72 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 
+// Explicit local-console recovery. Stop the normal server before running this mode.
+// Device records and the audit trail are preserved; only administrator accounts and
+// administrator sessions are cleared so the next normal start can issue setup once.
+if (args.Contains("--reset-admin", StringComparer.OrdinalIgnoreCase))
+{
+    var recoveryDatabasePath = Environment.GetEnvironmentVariable("WorkWatch__DatabasePath") ?? "workwatch.db";
+    if (!File.Exists(recoveryDatabasePath))
+    {
+        Console.Error.WriteLine("WorkWatch database was not found. No changes were made.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    Console.WriteLine("This will remove all administrator accounts and revoke all administrator sessions.");
+    Console.WriteLine("Registered devices and the existing audit history will be preserved.");
+    Console.Write("Type RESET ADMIN to continue: ");
+    if (!string.Equals(Console.ReadLine(), "RESET ADMIN", StringComparison.Ordinal))
+    {
+        Console.WriteLine("Recovery cancelled. No changes were made.");
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    var recoveryConnectionString = new SqliteConnectionStringBuilder
+    {
+        DataSource = recoveryDatabasePath
+    }.ToString();
+    var recoveryAccounts = new WorkWatch.Server.Security.AdminAccountStore(recoveryConnectionString);
+    var recoverySessions = new WorkWatch.Server.Security.AdminSessionStore(recoveryConnectionString);
+    await recoveryAccounts.InitializeAsync();
+    await recoverySessions.InitializeAsync();
+
+    await using (var recoveryDb = new SqliteConnection(recoveryConnectionString))
+    {
+        await recoveryDb.OpenAsync();
+        var ensureAudit = recoveryDb.CreateCommand();
+        ensureAudit.CommandText = """
+            CREATE TABLE IF NOT EXISTS AuditEvents (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                OccurredUtc TEXT NOT NULL,
+                EventType TEXT NOT NULL,
+                SourceIp TEXT NOT NULL,
+                TargetDeviceId TEXT NULL
+            );
+            """;
+        await ensureAudit.ExecuteNonQueryAsync();
+
+        using var recoveryTransaction = recoveryDb.BeginTransaction(deferred: false);
+        var reset = recoveryDb.CreateCommand();
+        reset.Transaction = recoveryTransaction;
+        reset.CommandText = """
+            DELETE FROM AdminSessions;
+            DELETE FROM AdminUsers;
+            INSERT INTO AuditEvents (OccurredUtc, EventType, SourceIp, TargetDeviceId)
+            VALUES ($occurred, 'admin_recovery_reset', 'local-console', NULL);
+            """;
+        reset.Parameters.AddWithValue("$occurred", DateTimeOffset.UtcNow.ToString("O"));
+        await reset.ExecuteNonQueryAsync();
+        recoveryTransaction.Commit();
+    }
+
+    Console.WriteLine("Administrator accounts and sessions were reset.");
+    Console.WriteLine("Restart WorkWatch normally. A new one-time setup secret will appear in the server console.");
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // The API accepts only small JSON payloads (device registration); keep oversized
@@ -105,6 +171,7 @@ var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connecti
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
 await adminAccountStore.InitializeAsync();
 await adminSessionStore.InitializeAsync();
+await adminSessionStore.DeleteExpiredAsync();
 
 var setupSecret = await adminAccountStore.HasAnyAdministratorAsync()
     ? null
