@@ -385,7 +385,7 @@ try {
         throw "Administrator recovery must append an audit event while preserving previous audit history."
     }
 
-    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, audit, token rotation, revocation, history preservation, and local administrator recovery."
+    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, audit, token rotation, revocation, history preservation, local administrator recovery, and verified offline database backup."
 }
 finally {
     $client.Dispose()
