@@ -9,35 +9,51 @@
 </head>
 <body>
 <main>
-<header class="top"><div><h1>WorkWatch</h1><p class="sub">Company device connectivity dashboard</p></div><div class="controls"><button class="secondary" id="lock">Lock dashboard</button><button class="secondary" id="refresh">Refresh now</button></div></header>
-<section class="panel">
-<div class="controls">
-<div><label for="adminKey">Administrator key</label><input id="adminKey" type="password" autocomplete="off" placeholder="Enter your WorkWatch admin key"></div>
-<button id="connect">Connect dashboard</button>
-</div>
-<p class="hint">The key stays in this page's memory and is not saved in browser storage. The dashboard automatically locks after 15 minutes without activity. This server is currently restricted to this PC only; phones, TVs, and other laptops cannot connect yet. Do not expose it to the network.</p>
-<div id="message" role="status">Enter your admin key to load registered devices.</div>
-<hr class="panel-divider">
-<h2 class="panel-heading">Register an authorised laptop</h2>
-<div class="controls">
-<div><label for="deviceName">Device display name</label><input id="deviceName" maxlength="100" autocomplete="off" placeholder="e.g. Office Laptop 01"></div>
-<button id="register">Register device</button>
-</div>
-<p class="hint">Register only company devices whose users have been informed. The device token appears once; copy it into that laptop's WorkWatch client configuration and keep it private.</p>
-<div id="registrationResult" class="hint" role="status" aria-live="polite"></div>
+<header class="top">
+ <div><h1>WorkWatch</h1><p class="sub">Company device connectivity dashboard</p></div>
+ <div class="controls"><button class="secondary" id="lock" hidden>Lock / sign out</button><button class="secondary" id="refresh" hidden>Refresh now</button></div>
+</header>
+<section class="panel" id="authPanel">
+ <div id="setupForm" hidden>
+  <h2 class="panel-heading">First-time administrator setup</h2>
+  <p class="hint">Enter the one-time setup secret shown in the WorkWatch server console on this PC. Create a username and a password of at least 12 characters. This secret works only for the current server run.</p>
+  <div class="controls"><div><label for="setupSecret">One-time setup secret</label><input id="setupSecret" type="password" autocomplete="off"></div></div>
+  <div class="controls"><div><label for="setupUsername">Administrator username</label><input id="setupUsername" maxlength="64" autocomplete="username"></div></div>
+  <div class="controls"><div><label for="setupPassword">Password (12–256 characters)</label><input id="setupPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password"></div></div>
+  <button id="createAdmin">Create administrator</button>
+ </div>
+ <div id="loginForm" hidden>
+  <h2 class="panel-heading">Administrator login</h2>
+  <div class="controls"><div><label for="loginUsername">Username</label><input id="loginUsername" maxlength="64" autocomplete="username"></div></div>
+  <div class="controls"><div><label for="loginPassword">Password</label><input id="loginPassword" type="password" maxlength="256" autocomplete="current-password"></div></div>
+  <button id="login">Sign in</button>
+ </div>
+ <div id="authMessage" role="status">Checking WorkWatch…</div>
+ <p class="hint">WorkWatch is currently restricted to this PC. Do not expose it to the network. Administrator sessions expire after 12 hours and the dashboard locks after 15 minutes without activity.</p>
 </section>
-<section class="stats" aria-live="polite">
-<div class="stat"><span class="muted">Registered devices</span><strong id="total">—</strong></div>
-<div class="stat"><span class="muted">Online</span><strong id="online">—</strong></div>
-<div class="stat"><span class="muted">Offline</span><strong id="offline">—</strong></div>
-</section>
-<div class="section-title"><h2>Online devices</h2><span class="muted">Large tiles · auto refresh every 15 seconds</span></div>
-<section id="onlineTiles" class="tiles"><p class="muted">Connect to view devices.</p></section>
-<div class="section-title"><h2>Offline devices</h2><span class="muted">Compact status list</span></div>
-<section id="offlineList" class="offline-list"><p class="muted">No data yet.</p></section>
-<div class="section-title"><h2>Device history</h2><button class="secondary" id="history">Show revoked devices</button></div><section id="historyList" class="offline-list"><p class="muted">Revoked device history is hidden.</p></section>
-<div class="section-title"><h2>Administrator audit log</h2><span class="muted">Latest 100 events</span></div>
-<section class="panel" aria-live="polite"><div id="auditList" class="offline-list"><p class="muted">Connect to view audit events.</p></div></section>
+<div id="dashboardContent" hidden>
+ <section class="panel">
+  <div id="message" role="status">Loading devices…</div>
+  <hr class="panel-divider">
+  <h2 class="panel-heading">Register an authorised laptop</h2>
+  <div class="controls"><div><label for="deviceName">Device display name</label><input id="deviceName" maxlength="100" autocomplete="off" placeholder="e.g. Office Laptop 01"></div><button id="register">Register device</button></div>
+  <p class="hint">Register only company devices whose users have been informed. The device token appears once; copy it into that laptop's WorkWatch client configuration and keep it private.</p>
+  <div id="registrationResult" class="hint" role="status" aria-live="polite"></div>
+ </section>
+ <section class="stats" aria-live="polite">
+  <div class="stat"><span class="muted">Registered devices</span><strong id="total">—</strong></div>
+  <div class="stat"><span class="muted">Online</span><strong id="online">—</strong></div>
+  <div class="stat"><span class="muted">Offline</span><strong id="offline">—</strong></div>
+ </section>
+ <div class="section-title"><h2>Online devices</h2><span class="muted">Large tiles · auto refresh every 15 seconds</span></div>
+ <section id="onlineTiles" class="tiles"><p class="muted">Loading…</p></section>
+ <div class="section-title"><h2>Offline devices</h2><span class="muted">Compact status list</span></div>
+ <section id="offlineList" class="offline-list"><p class="muted">Loading…</p></section>
+ <div class="section-title"><h2>Device history</h2><button class="secondary" id="history">Show revoked devices</button></div>
+ <section id="historyList" class="offline-list"><p class="muted">Revoked device history is hidden.</p></section>
+ <div class="section-title"><h2>Administrator audit log</h2><span class="muted">Latest 100 events</span></div>
+ <section class="panel" aria-live="polite"><div id="auditList" class="offline-list"><p class="muted">Loading…</p></div></section>
+</div>
 <footer>WorkWatch prototype · Connectivity status only. This dashboard does not capture screens, record keystrokes, or monitor employee departures. Keep monitoring disclosed and authorised.</footer>
 </main>
 <script src="/app.js" defer></script>
