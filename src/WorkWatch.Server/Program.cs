@@ -47,7 +47,7 @@ if (args.Length == 2 && string.Equals(args[0], "--backup-db", StringComparison.O
     try
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        var sourceConnectionString = new SqliteConnectionStringBuilder { DataSource = sourcePath, Mode = SqliteOpenMode.ReadOnly }.ToString();
+        var sourceConnectionString = new SqliteConnectionStringBuilder { DataSource = sourcePath }.ToString();
         var destinationConnectionString = new SqliteConnectionStringBuilder { DataSource = destinationPath }.ToString();
         await using (var sourceDb = new SqliteConnection(sourceConnectionString))
         await using (var destinationDb = new SqliteConnection(destinationConnectionString))
