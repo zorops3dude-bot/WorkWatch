@@ -102,17 +102,33 @@ try {
     if (-not $secretMatch.Success) { throw "One-time setup secret was not printed to the local server console." }
     $setupSecret = $secretMatch.Groups[1].Value
 
+    $wrongSetupBody = @{ setupSecret = ("A" * 43); username = "ci-admin"; password = "CI-Smoke-Password-2026!" } | ConvertTo-Json -Compress
+    $wrongSetupResponse = Send-Request -Method "POST" -Path "api/auth/setup" -Body $wrongSetupBody
+    if ([int]$wrongSetupResponse.StatusCode -ne 400) { throw "An incorrect first-run secret must be rejected." }
+
     $setupBody = @{ setupSecret = $setupSecret; username = "ci-admin"; password = "CI-Smoke-Password-2026!" } | ConvertTo-Json -Compress
     $setupResponse = Send-Request -Method "POST" -Path "api/auth/setup" -Body $setupBody
     if (-not $setupResponse.IsSuccessStatusCode) { throw "First administrator setup failed: $([int]$setupResponse.StatusCode)" }
     $setupData = $setupResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     $csrf = $setupData.csrfToken
     if ([string]::IsNullOrWhiteSpace($csrf)) { throw "Setup did not issue a CSRF token." }
+    $setCookieHeaders = @($setupResponse.Headers.GetValues("Set-Cookie"))
+    $sessionCookieHeader = @($setCookieHeaders | Where-Object { $_ -like "ww_admin_session=*" }) | Select-Object -First 1
+    if (-not $sessionCookieHeader -or $sessionCookieHeader -notmatch "HttpOnly" -or $sessionCookieHeader -notmatch "SameSite=Strict" -or $sessionCookieHeader -notmatch "Path=/") {
+        throw "Administrator session cookie must be HttpOnly, SameSite=Strict, and Path=/."
+    }
 
     $statusAfterSetup = (Send-Request -Method "GET" -Path "api/auth/status").Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     if ($statusAfterSetup.setupRequired) { throw "First-run setup must close after creating an administrator." }
     $repeatSetup = Send-Request -Method "POST" -Path "api/auth/setup" -Body $setupBody
     if ([int]$repeatSetup.StatusCode -ne 409) { throw "First administrator setup must not be repeatable." }
+
+    $badPasswordBody = @{ username = "ci-admin"; password = "not-the-correct-password" } | ConvertTo-Json -Compress
+    $badPasswordResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $badPasswordBody
+    if ([int]$badPasswordResponse.StatusCode -ne 401) { throw "Incorrect administrator credentials must return a generic 401." }
+    $malformedUsernameBody = @{ username = "invalid<script>"; password = "some-password" } | ConvertTo-Json -Compress
+    $malformedUsernameResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $malformedUsernameBody
+    if ([int]$malformedUsernameResponse.StatusCode -ne 401) { throw "Malformed usernames must fail as a generic login rejection." }
 
     $unauthenticatedClient = [System.Net.Http.HttpClient]::new()
     $legacyRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/devices")
