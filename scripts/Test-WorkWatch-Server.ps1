@@ -258,6 +258,26 @@ try {
         throw "The eleventh setup/login request in one minute must be rate limited with HTTP 429."
     }
 
+    # Offline database backup must also refuse to run while the server is active.
+    $activeBackupPath = Join-Path $testRoot "must-not-be-created.db"
+    $activeBackupInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $activeBackupInfo.FileName = $serverExe
+    $activeBackupInfo.Arguments = "--backup-db `"$activeBackupPath`""
+    $activeBackupInfo.WorkingDirectory = $ServerDirectory
+    $activeBackupInfo.UseShellExecute = $false
+    $activeBackupInfo.CreateNoWindow = $true
+    $activeBackupInfo.RedirectStandardOutput = $true
+    $activeBackupInfo.RedirectStandardError = $true
+    $activeBackupInfo.EnvironmentVariables["WorkWatch__DatabasePath"] = $env:WorkWatch__DatabasePath
+    $activeBackupProcess = [System.Diagnostics.Process]::new()
+    $activeBackupProcess.StartInfo = $activeBackupInfo
+    [void]$activeBackupProcess.Start()
+    $activeBackupProcess.WaitForExit()
+    if ($activeBackupProcess.ExitCode -ne 3 -or (Test-Path $activeBackupPath)) {
+        throw "Database backup must refuse to run while the WorkWatch server is active."
+    }
+    $activeBackupProcess.Dispose()
+
     # Recovery must refuse to run while the normal server is still listening.
     $unsafeRecoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $unsafeRecoveryInfo.FileName = $serverExe
@@ -283,6 +303,29 @@ try {
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit()
     $process = $null
+
+    # With the server stopped, create a new verified backup without overwriting
+    # an existing file. The CLI performs SQLite integrity_check before success.
+    $backupPath = Join-Path $testRoot "workwatch-smoke-backup.db"
+    $backupInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $backupInfo.FileName = $serverExe
+    $backupInfo.Arguments = "--backup-db `"$backupPath`""
+    $backupInfo.WorkingDirectory = $ServerDirectory
+    $backupInfo.UseShellExecute = $false
+    $backupInfo.CreateNoWindow = $true
+    $backupInfo.RedirectStandardOutput = $true
+    $backupInfo.RedirectStandardError = $true
+    $backupInfo.EnvironmentVariables["WorkWatch__DatabasePath"] = $env:WorkWatch__DatabasePath
+    $backupProcess = [System.Diagnostics.Process]::new()
+    $backupProcess.StartInfo = $backupInfo
+    [void]$backupProcess.Start()
+    $backupOutput = $backupProcess.StandardOutput.ReadToEnd()
+    $backupError = $backupProcess.StandardError.ReadToEnd()
+    $backupProcess.WaitForExit()
+    if ($backupProcess.ExitCode -ne 0 -or -not (Test-Path $backupPath) -or (Get-Item $backupPath).Length -le 0) {
+        throw "Offline database backup failed: $backupOutput $backupError"
+    }
+    $backupProcess.Dispose()
 
     $recoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $recoveryInfo.FileName = $serverExe
