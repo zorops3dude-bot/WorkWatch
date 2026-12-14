@@ -86,6 +86,38 @@ public sealed class AdminSessionStoreTests
         }
     }
 
+    [Fact]
+    public async Task Create_PurgesExpiredAndRevokedRowsBeforeIssuingNewSession()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var now = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+
+            var expired = await store.CreateAsync("admin-1", TimeSpan.FromMinutes(1), now.AddHours(-2));
+            var revoked = await store.CreateAsync("admin-1", TimeSpan.FromHours(1), now.AddHours(-1));
+            await store.RevokeAsync(revoked.Token, now.AddMinutes(-30));
+
+            var fresh = await store.CreateAsync("admin-1", TimeSpan.FromHours(1), now);
+
+            await using var db = new SqliteConnection(connectionString);
+            await db.OpenAsync();
+            var count = db.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM AdminSessions;";
+            Assert.Equal(1L, Convert.ToInt64(await count.ExecuteScalarAsync()));
+            Assert.True(await store.IsValidAsync(fresh.Token, now));
+            Assert.False(await store.IsValidAsync(expired.Token, now));
+            Assert.False(await store.IsValidAsync(revoked.Token, now));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
