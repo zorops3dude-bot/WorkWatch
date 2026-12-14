@@ -67,6 +67,8 @@ Artifacts are temporary CI downloads and expire after 14 days. They are not sign
    .\Start-WorkWatch-Server.ps1
    ```
 3. On the first run, copy the one-time setup secret shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`, then create an administrator username and password (at least 12 characters). On later runs, sign in with that account.
+
+When upgrading from an older shared-key build, existing registered devices and audit history are preserved. The old shared key is not converted into an account; create a new administrator with the one-time setup secret.
 4. Keep the PowerShell window open while using WorkWatch. Press Ctrl+C to stop it.
 
 If you lose the administrator password, stop the server and run `Reset-WorkWatch-Administrator.ps1` from the same extracted folder. Confirm by typing `RESET ADMIN`. This clears administrator accounts and sessions but preserves registered devices and audit history. Start the server again and use the new one-time setup secret to create an administrator.
