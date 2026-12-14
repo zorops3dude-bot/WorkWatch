@@ -69,6 +69,8 @@ Artifacts are temporary CI downloads and expire after 14 days. They are not sign
 3. On the first run, copy the one-time setup secret shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`, then create an administrator username and password (at least 12 characters). On later runs, sign in with that account.
 4. Keep the PowerShell window open while using WorkWatch. Press Ctrl+C to stop it.
 
+If you lose the administrator password, stop the server and run `Reset-WorkWatch-Administrator.ps1` from the same extracted folder. Confirm by typing `RESET ADMIN`. This clears administrator accounts and sessions but preserves registered devices and audit history. Start the server again and use the new one-time setup secret to create an administrator.
+
 The packaged launcher stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server generates a one-time setup secret only when no administrator account exists. It still listens only on localhost; this package does not enable phone, Android TV, or other-PC access.
 
 ## Local development
