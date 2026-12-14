@@ -17,7 +17,7 @@ The first working development milestone is implemented in the repository:
 - Server API smoke tests run in CI.
 - First-run setup secret is generated at server startup and displayed in the local server console only when no administrator exists. The secret is consumed once to create the first account.
 
-This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box.
+This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box. Use the [Windows 10 manual test checklist](docs/WINDOWS-10-MANUAL-TEST.md) before treating the local package as ready for use.
 
 ## Current limitations
 
