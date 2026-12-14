@@ -241,6 +241,23 @@ try {
     $oldCookieClient.Dispose()
     if ([int]$oldCookieResponse.StatusCode -ne 401) { throw "Re-authentication must revoke the previous browser session." }
 
+    # The auth limiter allows ten setup/login requests per minute per source IP.
+    # Seven auth requests have already been made in this smoke test; the next
+    # three should be rejected as ordinary credential failures and the fourth
+    # must be throttled with HTTP 429.
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        $throttleBody = @{ username = "ci-admin"; password = "wrong-throttle-password" } | ConvertTo-Json -Compress
+        $throttleResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $throttleBody
+        if ([int]$throttleResponse.StatusCode -ne 401) {
+            throw "Invalid credentials below the auth limit must return 401, not $([int]$throttleResponse.StatusCode)."
+        }
+    }
+    $rateLimitedBody = @{ username = "ci-admin"; password = "wrong-throttle-password" } | ConvertTo-Json -Compress
+    $rateLimitedResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $rateLimitedBody
+    if ([int]$rateLimitedResponse.StatusCode -ne 429) {
+        throw "The eleventh setup/login request in one minute must be rate limited with HTTP 429."
+    }
+
     # Recovery must refuse to run while the normal server is still listening.
     $unsafeRecoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $unsafeRecoveryInfo.FileName = $serverExe
