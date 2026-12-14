@@ -8,7 +8,7 @@ Individual administrator accounts and browser sessions have now been integrated 
 
 - [ ] Deploy behind HTTPS with a valid certificate. Do not send administrator keys or device tokens over plain HTTP on a network.
 - [x] Replace the temporary shared administrator key with individual administrator accounts, PBKDF2-SHA256 password hashing, managed sessions, and CSRF protection for local dashboard use.
-- [ ] Define and test a documented local administrator recovery procedure before any network access.
+- [x] Provide an explicit local-console administrator recovery command that clears accounts/sessions while preserving device and audit history. Manual recovery testing remains a release gate.
 - [x] Enforce Administrator/ReadOnly role checks on dashboard API routes. First-run bootstrap currently creates an Administrator; account management and ReadOnly provisioning remain future work.
 - [x] Audit administrator account creation, successful/failed sign-ins, sign-outs, device registration, token rotation, and revocation. Never log passwords, setup secrets, session tokens, or device bearer tokens.
 - [x] Reject unexpected HTTP Host headers and browser requests with a cross-origin Origin header; send no-store cache directives for dashboard and API responses.
@@ -36,7 +36,7 @@ Individual administrator accounts and browser sessions have now been integrated 
 
 ## Current limitations
 
-- A local recovery procedure for lost administrator credentials has not yet been implemented or tested.
+- Local administrator recovery is available through `Reset-WorkWatch-Administrator.ps1`; it requires the normal server to be stopped and explicit console confirmation. Manual Windows 10 recovery testing remains outstanding.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
 - Revoked-device records are retained and visible in the dashboard history section. Locking the dashboard clears the displayed history and any one-time device tokens.
 - ReadOnly access is recognised by the API middleware, but there is not yet a supported workflow to provision ReadOnly accounts or manage administrator accounts.
