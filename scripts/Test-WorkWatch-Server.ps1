@@ -228,6 +228,19 @@ try {
         throw "New login session did not restore administrator access: $([int]$postLoginDevices.StatusCode): $deviceDetail"
     }
 
+    # Signing in again from the same browser must revoke its previous session.
+    $oldSessionCookie = @($loginResponse.Headers.GetValues("Set-Cookie") | Where-Object { $_ -like "ww_admin_session=*" }) | Select-Object -First 1
+    if (-not $oldSessionCookie) { throw "Login did not issue a session cookie for rotation testing." }
+    $oldSessionValue = ([regex]::Match($oldSessionCookie, '^ww_admin_session=([^;]+)')).Groups[1].Value
+    $secondLogin = Send-Request -Method "POST" -Path "api/auth/login" -Body $loginBody
+    if (-not $secondLogin.IsSuccessStatusCode) { throw "A second administrator login failed." }
+    $oldCookieClient = [System.Net.Http.HttpClient]::new()
+    $oldCookieRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/auth/session")
+    $oldCookieRequest.Headers.TryAddWithoutValidation("Cookie", "ww_admin_session=$oldSessionValue") | Out-Null
+    $oldCookieResponse = $oldCookieClient.SendAsync($oldCookieRequest).GetAwaiter().GetResult()
+    $oldCookieClient.Dispose()
+    if ([int]$oldCookieResponse.StatusCode -ne 401) { throw "Re-authentication must revoke the previous browser session." }
+
     # Recovery must refuse to run while the normal server is still listening.
     $unsafeRecoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $unsafeRecoveryInfo.FileName = $serverExe
