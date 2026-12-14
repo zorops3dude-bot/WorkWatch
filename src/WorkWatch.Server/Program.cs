@@ -4,6 +4,83 @@ using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 
+// Create an offline SQLite backup using SQLite's online-backup API.
+// This mode refuses to run while the dashboard server is listening.
+if (args.Length == 2 && string.Equals(args[0], "--backup-db", StringComparison.OrdinalIgnoreCase))
+{
+    using (var serverProbe = new TcpClient())
+    {
+        try
+        {
+            serverProbe.Connect("127.0.0.1", 5080);
+            Console.Error.WriteLine("The normal WorkWatch server is still running. Stop it before creating a backup.");
+            Environment.ExitCode = 3;
+            return;
+        }
+        catch (SocketException)
+        {
+            // No listener is present on the local WorkWatch port.
+        }
+    }
+
+    var sourcePath = Environment.GetEnvironmentVariable("WorkWatch__DatabasePath") ?? "workwatch.db";
+    var destinationPath = Path.GetFullPath(args[1]);
+    if (!File.Exists(sourcePath))
+    {
+        Console.Error.WriteLine("WorkWatch database was not found. No backup was created.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    if (string.Equals(Path.GetFullPath(sourcePath), destinationPath, StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine("The backup destination must be different from the live database.");
+        Environment.ExitCode = 2;
+        return;
+    }
+    if (File.Exists(destinationPath))
+    {
+        Console.Error.WriteLine("The backup destination already exists. Choose a new filename; existing backups are never overwritten.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    try
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        var sourceConnectionString = new SqliteConnectionStringBuilder { DataSource = sourcePath, Mode = SqliteOpenMode.ReadOnly }.ToString();
+        var destinationConnectionString = new SqliteConnectionStringBuilder { DataSource = destinationPath }.ToString();
+        await using (var sourceDb = new SqliteConnection(sourceConnectionString))
+        await using (var destinationDb = new SqliteConnection(destinationConnectionString))
+        {
+            await sourceDb.OpenAsync();
+            await destinationDb.OpenAsync();
+            sourceDb.BackupDatabase(destinationDb);
+            var integrity = destinationDb.CreateCommand();
+            integrity.CommandText = "PRAGMA integrity_check;";
+            var result = (string?)await integrity.ExecuteScalarAsync();
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SQLite integrity check failed for the new backup.");
+        }
+
+        Console.WriteLine($"Database backup created and verified: {destinationPath}");
+        return;
+    }
+    catch (Exception exception)
+    {
+        try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+        Console.Error.WriteLine($"Database backup failed: {exception.Message}");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+
+if (args.Length > 0 && string.Equals(args[0], "--backup-db", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("Usage: WorkWatch.Server.exe --backup-db <new-backup-file-path>");
+    Environment.ExitCode = 2;
+    return;
+}
+
 // Explicit local-console recovery. Stop the normal server before running this mode.
 // Device records and the audit trail are preserved; only administrator accounts and
 // administrator sessions are cleared so the next normal start can issue setup once.
