@@ -123,4 +123,27 @@ public sealed class AdminSessionStoreTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+    [Fact]
+    public async Task GetAdminUserId_ReturnsIdentityOnlyForActiveSession()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var now = DateTimeOffset.Parse("2026-01-02T03:04:05Z");
+            var session = await store.CreateAsync("admin-42", TimeSpan.FromHours(1), now);
+
+            Assert.Equal("admin-42", await store.GetAdminUserIdAsync(session.Token, now.AddMinutes(1)));
+            Assert.Null(await store.GetAdminUserIdAsync(session.Token, now.AddHours(1)));
+            await store.RevokeAsync(session.Token, now.AddMinutes(2));
+            Assert.Null(await store.GetAdminUserIdAsync(session.Token, now.AddMinutes(3)));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
 }
