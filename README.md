@@ -69,7 +69,7 @@ Artifacts are temporary CI downloads and expire after 14 days. They are not sign
 3. On the first run, copy the one-time setup secret shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`, then create an administrator username and password (at least 12 characters). On later runs, sign in with that account.
 4. Keep the PowerShell window open while using WorkWatch. Press Ctrl+C to stop it.
 
-The packaged launcher creates a fresh administrator key and stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server still listens only on localhost. This package does not enable phone, Android TV, or other-PC access.
+The packaged launcher stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server generates a one-time setup secret only when no administrator account exists. It still listens only on localhost; this package does not enable phone, Android TV, or other-PC access.
 
 ## Local development
 
