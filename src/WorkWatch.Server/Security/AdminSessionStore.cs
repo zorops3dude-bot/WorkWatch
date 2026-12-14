@@ -57,6 +57,14 @@ public sealed class AdminSessionStore
 
         await using var db = new SqliteConnection(_connectionString);
         await db.OpenAsync(cancellationToken);
+
+        // Opportunistically remove expired/revoked rows whenever a new session is
+        // issued, so a long-running server does not retain stale sessions forever.
+        var cleanup = db.CreateCommand();
+        cleanup.CommandText = "DELETE FROM AdminSessions WHERE ExpiresUtc <= $now OR RevokedUtc IS NOT NULL;";
+        cleanup.Parameters.AddWithValue("$now", issued.ToString("O"));
+        await cleanup.ExecuteNonQueryAsync(cancellationToken);
+
         var command = db.CreateCommand();
         command.CommandText = """
             INSERT INTO AdminSessions (TokenHash, AdminUserId, CreatedUtc, ExpiresUtc, RevokedUtc)
