@@ -73,6 +73,8 @@ When upgrading from an older shared-key build, existing registered devices and a
 
 If you lose the administrator password, stop the server and run `Reset-WorkWatch-Administrator.ps1` from the same extracted folder. Confirm by typing `RESET ADMIN`. This clears administrator accounts and sessions but preserves registered devices and audit history. Start the server again and use the new one-time setup secret to create an administrator.
 
+To create a verified offline database backup, stop the server and run `Backup-WorkWatch-Database.ps1` from the extracted folder. The backup is saved under `%LOCALAPPDATA%\\WorkWatch\\Backups`. The command refuses to run while the server is active, never overwrites an existing backup, and checks SQLite integrity before reporting success. Backups contain administrator credentials (password hashes), device records, and audit history; keep them access-controlled and store a second copy in an approved secure location.
+
 The packaged launcher stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server generates a one-time setup secret only when no administrator account exists. It still listens only on localhost; this package does not enable phone, Android TV, or other-PC access.
 
 ## Local development
