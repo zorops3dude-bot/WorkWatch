@@ -228,6 +228,27 @@ try {
         throw "New login session did not restore administrator access: $([int]$postLoginDevices.StatusCode): $deviceDetail"
     }
 
+    # Recovery must refuse to run while the normal server is still listening.
+    $unsafeRecoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $unsafeRecoveryInfo.FileName = $serverExe
+    $unsafeRecoveryInfo.Arguments = "--reset-admin"
+    $unsafeRecoveryInfo.WorkingDirectory = $ServerDirectory
+    $unsafeRecoveryInfo.UseShellExecute = $false
+    $unsafeRecoveryInfo.CreateNoWindow = $true
+    $unsafeRecoveryInfo.RedirectStandardOutput = $true
+    $unsafeRecoveryInfo.RedirectStandardError = $true
+    $unsafeRecoveryInfo.EnvironmentVariables["WorkWatch__DatabasePath"] = $env:WorkWatch__DatabasePath
+    $unsafeRecoveryProcess = [System.Diagnostics.Process]::new()
+    $unsafeRecoveryProcess.StartInfo = $unsafeRecoveryInfo
+    [void]$unsafeRecoveryProcess.Start()
+    $unsafeRecoveryProcess.WaitForExit()
+    $unsafeRecoveryOutput = $unsafeRecoveryProcess.StandardOutput.ReadToEnd()
+    $unsafeRecoveryError = $unsafeRecoveryProcess.StandardError.ReadToEnd()
+    if ($unsafeRecoveryProcess.ExitCode -ne 3) {
+        throw "Recovery mode must refuse to run while the WorkWatch server is active: $unsafeRecoveryOutput $unsafeRecoveryError"
+    }
+    $unsafeRecoveryProcess.Dispose()
+
     # Exercise the explicit local recovery path. Stop the server before resetting accounts.
     Stop-Process -Id $process.Id -Force
     $process.WaitForExit()
