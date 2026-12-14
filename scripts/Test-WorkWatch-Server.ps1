@@ -206,8 +206,16 @@ try {
     if (-not $loginResponse.IsSuccessStatusCode) { throw "Administrator login failed after logout." }
     $loginData = $loginResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     if ([string]::IsNullOrWhiteSpace($loginData.csrfToken)) { throw "Login did not issue a CSRF token." }
+    $sessionCheck = Send-Request -Method "GET" -Path "api/auth/session"
+    if (-not $sessionCheck.IsSuccessStatusCode) {
+        $sessionDetail = $sessionCheck.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        throw "Login response did not establish a valid session cookie: $([int]$sessionCheck.StatusCode): $sessionDetail"
+    }
     $postLoginDevices = Send-Request -Method "GET" -Path "api/devices"
-    if (-not $postLoginDevices.IsSuccessStatusCode) { throw "New login session did not restore administrator access." }
+    if (-not $postLoginDevices.IsSuccessStatusCode) {
+        $deviceDetail = $postLoginDevices.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        throw "New login session did not restore administrator access: $([int]$postLoginDevices.StatusCode): $deviceDetail"
+    }
 
     Write-Host "PASS: local first-run setup, one-time bootstrap, password login, cookie sessions, logout/revocation, CSRF, same-origin enforcement, legacy-key rejection, dashboard assets, device registration, heartbeat, status, audit, rotation, revocation, and history."
 }
