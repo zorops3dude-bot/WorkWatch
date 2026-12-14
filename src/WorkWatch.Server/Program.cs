@@ -376,6 +376,15 @@ app.MapPost("/api/auth/login", async (HttpRequest request) =>
         return Results.Unauthorized();
     }
 
+    // Rotate any existing browser session on successful re-authentication so
+    // an older cookie from this browser cannot remain usable.
+    var previousSessionToken = request.Cookies["ww_admin_session"];
+    if (!string.IsNullOrEmpty(previousSessionToken) &&
+        await adminSessionStore.RevokeAsync(previousSessionToken))
+    {
+        await RecordAuditAsync(connectionString, "admin_session_replaced", request);
+    }
+
     var session = await adminSessionStore.CreateAsync(account.Id, TimeSpan.FromHours(12));
     var csrfToken = CreateCsrfToken();
     SetAdminCookies(request, session.Token, session.ExpiresUtc, csrfToken);
