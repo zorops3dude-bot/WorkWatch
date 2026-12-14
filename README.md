@@ -7,14 +7,15 @@ WorkWatch is a transparent device-connectivity dashboard for authorised company-
 The first working development milestone is implemented in the repository:
 
 - ASP.NET Core server with SQLite storage.
-- Administrator-key protected device registration and device listing.
+- Individual administrator accounts with PBKDF2-SHA256 password hashing, one-time first-run setup, and revocable server-side sessions.
+- Session-protected device registration, listing, rotation, revocation, device history, and audit endpoints; state-changing requests require CSRF validation.
 - Random per-device bearer tokens; only SHA-256 token hashes are stored.
 - Windows client with a visible setup window, normal application window, and clearly named WorkWatch system-tray icon.
 - Device heartbeat every 15 seconds and online/offline status based on a 45-second threshold.
 - Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, device revocation, one-time device-token rotation, and administrator audit events.
 - GitHub Actions builds and publishes self-contained Windows x64 server and client packages.
 - Server API smoke tests run in CI.
-- Versioned PBKDF2-SHA256 administrator password-hashing component added as groundwork; dedicated automated tests are being added to CI. This does not yet provide administrator login or accounts.
+- First-run setup secret is generated at server startup and displayed in the local server console only when no administrator exists. The secret is consumed once to create the first account.
 
 This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box.
 
@@ -22,7 +23,7 @@ This is a development prototype. CI builds and automated smoke tests do not mean
 
 - The server binds to `127.0.0.1:5080` and is local-PC only.
 - Phone and Android TV access are not enabled.
-- Administrator access currently uses a shared development key, not individual administrator accounts.
+- Administrator login is now based on individual accounts and browser sessions. The old shared administrator-key header no longer grants access.
 - The client does not install itself, start automatically with Windows, or run as a Windows service.
 - There is no screen viewing, screen recording, keystroke logging, employee attendance tracking, or departure inference.
 - Device revocation and one-time token rotation are implemented; replaced and revoked tokens are rejected immediately.
@@ -65,7 +66,7 @@ Artifacts are temporary CI downloads and expire after 14 days. They are not sign
    Set-ExecutionPolicy -Scope Process Bypass
    .\Start-WorkWatch-Server.ps1
    ```
-3. Copy the one-time administrator key shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`.
+3. On the first run, copy the one-time setup secret shown in that PowerShell window into the dashboard at `http://127.0.0.1:5080`, then create an administrator username and password (at least 12 characters). On later runs, sign in with that account.
 4. Keep the PowerShell window open while using WorkWatch. Press Ctrl+C to stop it.
 
 The packaged launcher creates a fresh administrator key and stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server still listens only on localhost. This package does not enable phone, Android TV, or other-PC access.
@@ -81,7 +82,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\Start-WorkWatch-Local.ps1
 ```
 
-The helper creates a fresh random administrator key and prints it in the PowerShell window. Open `http://127.0.0.1:5080` on the same PC and enter the key. Keep PowerShell open while using the dashboard; Ctrl+C stops the server.
+On first run, the server prints a one-time setup secret in the PowerShell window. Open `http://127.0.0.1:5080` on the same PC and use it to create an administrator account. On later runs, sign in with that account. Keep PowerShell open while using the dashboard; Ctrl+C stops the server.
 
 For the client, register an authorised test device in the dashboard. Copy its one-time device token, launch the client executable, and enter the local server URL and token in its visible setup window.
 
@@ -89,4 +90,4 @@ For the client, register an authorised test device in the dashboard. Copy its on
 
 Do not expose the current server to company Wi-Fi or the internet. Before enabling phone/TV or multi-PC access, complete the [security and deployment checklist](SECURITY-AND-DEPLOYMENT.md), including HTTPS, individual administrator authentication, role-based access, secure token storage and revocation, firewall restrictions, backups, audit-log protection, and employee notice/authorisation.
 
-The current audit log records successful device registrations and failed administrator-key attempts. It is an initial operational audit trail, not tamper-proof or production-grade logging.
+The audit log records administrator account creation, sign-ins, failed sign-ins, sign-outs, device registrations, token rotations, and revocations. It is an initial operational audit trail, not tamper-proof or production-grade logging.
