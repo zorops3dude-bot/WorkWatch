@@ -217,7 +217,70 @@ try {
         throw "New login session did not restore administrator access: $([int]$postLoginDevices.StatusCode): $deviceDetail"
     }
 
-    Write-Host "PASS: local first-run setup, one-time bootstrap, password login, cookie sessions, logout/revocation, CSRF, same-origin enforcement, legacy-key rejection, dashboard assets, device registration, heartbeat, status, audit, rotation, revocation, and history."
+    # Exercise the explicit local recovery path. Stop the server before resetting accounts.
+    Stop-Process -Id $process.Id -Force
+    $process.WaitForExit()
+    $process = $null
+
+    $recoveryInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $recoveryInfo.FileName = $serverExe
+    $recoveryInfo.Arguments = "--reset-admin"
+    $recoveryInfo.WorkingDirectory = $ServerDirectory
+    $recoveryInfo.UseShellExecute = $false
+    $recoveryInfo.CreateNoWindow = $true
+    $recoveryInfo.RedirectStandardInput = $true
+    $recoveryInfo.RedirectStandardOutput = $true
+    $recoveryInfo.RedirectStandardError = $true
+    $recoveryInfo.EnvironmentVariables["WorkWatch__DatabasePath"] = $env:WorkWatch__DatabasePath
+    $recoveryProcess = [System.Diagnostics.Process]::new()
+    $recoveryProcess.StartInfo = $recoveryInfo
+    [void]$recoveryProcess.Start()
+    $recoveryProcess.StandardInput.WriteLine("RESET ADMIN")
+    $recoveryProcess.StandardInput.Close()
+    $recoveryOutput = $recoveryProcess.StandardOutput.ReadToEnd()
+    $recoveryError = $recoveryProcess.StandardError.ReadToEnd()
+    $recoveryProcess.WaitForExit()
+    if ($recoveryProcess.ExitCode -ne 0) { throw "Local administrator recovery failed: $recoveryOutput $recoveryError" }
+    $recoveryProcess.Dispose()
+
+    $recoveredStdout = Join-Path $testRoot "server-recovered.out.log"
+    $recoveredStderr = Join-Path $testRoot "server-recovered.err.log"
+    $process = Start-Process -FilePath $serverExe -WorkingDirectory $ServerDirectory -PassThru -NoNewWindow -RedirectStandardOutput $recoveredStdout -RedirectStandardError $recoveredStderr
+    $recoveredHealthy = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ($process.HasExited) { throw "Server failed to restart after recovery. $((Get-Content $recoveredStderr -Raw -ErrorAction SilentlyContinue))" }
+        try {
+            $recoveredHealth = $client.GetAsync($baseUrl + "api/health").GetAwaiter().GetResult()
+            if ($recoveredHealth.IsSuccessStatusCode) { $recoveredHealthy = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $recoveredHealthy) { throw "Server did not restart after administrator recovery." }
+
+    $recoveredStatus = (Send-Request -Method "GET" -Path "api/auth/status").Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $recoveredStatus.setupRequired) { throw "Recovery must reopen first-run setup." }
+    $oldSession = Send-Request -Method "GET" -Path "api/auth/session"
+    if ([int]$oldSession.StatusCode -ne 401) { throw "Recovery must invalidate all previous administrator sessions." }
+
+    $recoveredOutput = Get-Content $recoveredStdout -Raw
+    $recoveredSecretMatch = [regex]::Match($recoveredOutput, 'first-run administrator setup secret[^\r\n]*\r?\n([A-Za-z0-9_-]{43})')
+    if (-not $recoveredSecretMatch.Success) { throw "Recovery restart did not issue a new one-time setup secret." }
+    $recoveredSetupBody = @{ setupSecret = $recoveredSecretMatch.Groups[1].Value; username = "ci-admin-recovered"; password = "CI-Smoke-Password-2026!" } | ConvertTo-Json -Compress
+    $recoveredSetup = Send-Request -Method "POST" -Path "api/auth/setup" -Body $recoveredSetupBody
+    if (-not $recoveredSetup.IsSuccessStatusCode) { throw "Creating the replacement administrator after recovery failed." }
+
+    $preservedHistoryResponse = Send-Request -Method "GET" -Path "api/devices/history"
+    $preservedHistory = $preservedHistoryResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (-not $preservedHistoryResponse.IsSuccessStatusCode -or @($preservedHistory).Count -ne 1) {
+        throw "Administrator recovery must preserve revoked-device history."
+    }
+    $preservedAuditResponse = Send-Request -Method "GET" -Path "api/audit"
+    $preservedAudit = $preservedAuditResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if (@($preservedAudit | ForEach-Object { $_.eventType }) -notcontains "admin_recovery_reset") {
+        throw "Administrator recovery must append an audit event while preserving previous audit history."
+    }
+
+    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, audit, token rotation, revocation, history preservation, and local administrator recovery."
 }
 finally {
     $client.Dispose()
