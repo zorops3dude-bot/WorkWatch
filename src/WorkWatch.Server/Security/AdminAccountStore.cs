@@ -48,7 +48,7 @@ public sealed class AdminAccountStore
 
         await using var db = new SqliteConnection(_connectionString);
         await db.OpenAsync(cancellationToken);
-        using var transaction = db.BeginTransaction(SqliteTransactionMode.Immediate);
+        using var transaction = db.BeginTransaction(deferred: false);
 
         var count = db.CreateCommand();
         count.Transaction = transaction;
