@@ -96,4 +96,47 @@ public sealed class AdminAccountStoreTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+    [Fact]
+    public async Task HasAnyAdministrator_TracksFirstAccountCreation()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+
+            Assert.False(await store.HasAnyAdministratorAsync());
+            Assert.True(await store.TryCreateFirstAdministratorAsync("first.admin", "a sufficiently long password"));
+            Assert.True(await store.HasAnyAdministratorAsync());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task FindById_ReturnsMatchingAdministratorOnly()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await store.TryCreateFirstAdministratorAsync("first.admin", "a sufficiently long password");
+
+            var byName = await store.FindByUsernameAsync("first.admin");
+            Assert.NotNull(byName);
+            var byId = await store.FindByIdAsync(byName!.Id);
+
+            Assert.NotNull(byId);
+            Assert.Equal(byName.Id, byId!.Id);
+            Assert.Null(await store.FindByIdAsync("not-a-real-id"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
 }
