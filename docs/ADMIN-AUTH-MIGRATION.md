@@ -25,7 +25,7 @@ The server remains bound to `127.0.0.1:5080`. This milestone is not ready for LA
 - Do not change device bearer-token semantics as part of the administrator login migration.
 - Do not silently convert the current temporary administrator key into a password or persist it as an account credential.
 - Existing dashboard clients must fail closed after the migration; the old X-WorkWatch-Admin-Key header must no longer authorise administrator routes.
-- Keep a documented local recovery path that does not expose an unauthenticated network bootstrap endpoint.
+- Provide an explicit local-console recovery path that clears administrator accounts and sessions while preserving device and audit history. The packaged `Reset-WorkWatch-Administrator.ps1` invokes the server's `--reset-admin` mode and requires typed confirmation.
 
 ## Account bootstrap
 
@@ -77,6 +77,6 @@ The server remains bound to `127.0.0.1:5080`. This milestone is not ready for LA
 
 - CI build and all automated security/API smoke tests pass.
 - Review the complete diff and migration behavior before packaging.
-- Manually test first-run setup, login, refresh, idle lock, logout, and recovery on a clean Windows 10 test profile.
+- Manually test first-run setup, login, refresh, idle lock, logout, and the local recovery script on a clean Windows 10 test profile.
 - Keep the server loopback-only until HTTPS, account/session security, role checks, CSRF, firewall policy, backups, employee notice, and organisational/privacy review are complete.
 - Remote support viewing is a separate feature and must require explicit on-device approval, a visible active indicator, and an immediate stop control. It is not part of this authentication migration.
