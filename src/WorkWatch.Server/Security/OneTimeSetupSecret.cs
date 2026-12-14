@@ -4,8 +4,9 @@ using System.Text;
 namespace WorkWatch.Server.Security;
 
 /// <summary>
-/// Holds a one-time setup secret in memory. Only its SHA-256 hash is retained;
-/// successful consumption is atomic so concurrent requests cannot both win.
+/// Holds a one-time setup secret and its SHA-256 hash in memory. The plaintext is
+/// exposed only for one local-console display; validation uses the hash. Consumption
+/// is atomic so concurrent requests cannot both win.
 /// </summary>
 public sealed class OneTimeSetupSecret
 {
