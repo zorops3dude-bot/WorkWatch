@@ -128,7 +128,7 @@ try {
 
     $oversizedBody = '{"displayName":"' + ('x' * 20000) + '"}'
     $oversizedResponse = Send-Request -Method "POST" -Path "api/devices" -Body $oversizedBody -Csrf $csrf
-    if ([int]$oversizedResponse.StatusCode -ne 413) { throw "Requests larger than 16 KB must return HTTP 413." }
+    if ([int]$oversizedResponse.StatusCode -ne 413) { $oversizedDetail = $oversizedResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult(); throw "Requests larger than 16 KB must return HTTP 413; received $([int]$oversizedResponse.StatusCode): $oversizedDetail" }
 
     $registrationBody = @{ displayName = "CI Smoke Test Laptop" } | ConvertTo-Json -Compress
     $registrationResponse = Send-Request -Method "POST" -Path "api/devices" -Body $registrationBody -Csrf $csrf
