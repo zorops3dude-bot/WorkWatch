@@ -57,6 +57,33 @@ public sealed class AdminAccountStoreTests
     }
 
     [Fact]
+    public async Task Bootstrap_ConcurrentRequestsCreateExactlyOneAdministrator()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var connectionString = NewConnectionString(path);
+            var firstStore = new AdminAccountStore(connectionString);
+            var secondStore = new AdminAccountStore(connectionString);
+            await firstStore.InitializeAsync();
+
+            var results = await Task.WhenAll(
+                firstStore.TryCreateFirstAdministratorAsync("first.admin", "a sufficiently long password"),
+                secondStore.TryCreateFirstAdministratorAsync("second.admin", "another sufficiently long password"));
+
+            Assert.Single(results.Where(created => created));
+            Assert.True(await firstStore.HasAnyAdministratorAsync());
+            var first = await firstStore.FindByUsernameAsync("first.admin");
+            var second = await firstStore.FindByUsernameAsync("second.admin");
+            Assert.NotEqual(first is not null, second is not null);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Authenticate_ReturnsAccountOnlyForCorrectPassword()
     {
         var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
