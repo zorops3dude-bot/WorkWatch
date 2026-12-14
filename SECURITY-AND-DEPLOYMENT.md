@@ -16,7 +16,7 @@ Individual administrator accounts and browser sessions have now been integrated 
 - [x] Provide a session-protected device revocation action; revocation is soft-deleted, retained in the database, audited, and immediately invalidates its token.
 - [x] Add session-protected one-time token replacement; the previous token is invalidated immediately and the rotation is audited. Review the client re-enrolment steps before using it.
 - [ ] Restrict network access with firewall rules to approved devices and networks.
-- [ ] Configure backups and test database restoration.
+- [x] Provide a verified offline SQLite backup command and packaged PowerShell launcher; restore testing and a documented recovery drill remain outstanding.
 - [ ] Publish a clear employee notice describing what WorkWatch collects, why it is collected, who can see it, and how long records are retained.
 - [ ] Confirm the deployment and monitoring policy with the organisation and applicable privacy/labour requirements before enrolling employee devices.
 - [ ] Test with non-production devices before rollout.
@@ -43,4 +43,4 @@ Individual administrator accounts and browser sessions have now been integrated 
 
 ## Not yet ready
 
-The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback and the setup secret is local-console based. Manual Windows 10 testing of the current flows remains outstanding. Administrator account management, backup/restore, firewall policy, and employee notice are also future work. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
+The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback and the setup secret is local-console based. Manual Windows 10 testing of the current flows remains outstanding. Administrator account management, database restore testing, firewall policy, and employee notice are still outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
