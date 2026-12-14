@@ -6,14 +6,18 @@ Replace the temporary shared administrator key with individual administrator acc
 
 ## Current implementation status
 
-The following backend primitives have been added, but they are not yet connected to HTTP endpoints or the dashboard:
+The first integrated administrator-authentication milestone is now implemented in the server and dashboard:
 
 - `AdminPasswordHasher`: versioned PBKDF2-SHA256 password records with unique random salts and fixed-time verification.
-- `AdminSessionTokens`: high-entropy URL-safe opaque tokens and SHA-256 token hashing.
-- `AdminSessionStore`: SQLite persistence of token hashes, expiry checks, revocation, and cleanup.
-- `AdminAccountStore`: one-time first-administrator creation, normalised usernames, stored password records, and credential verification.
+- `AdminSessionTokens` and `AdminSessionStore`: high-entropy opaque tokens, SHA-256 token-hash persistence, 12-hour absolute expiry, and server-side revocation.
+- `AdminAccountStore`: one-time first-administrator creation, normalised usernames, credential verification, and disabled-account lookup.
+- The server generates a one-time setup secret at startup when no administrator exists and prints it to the local console. The setup endpoint is same-origin protected and setup closes after the first account is created.
+- Login, session inspection, and logout endpoints issue and revoke HttpOnly session cookies. The CSRF cookie/header pair and strict Origin validation protect state-changing requests.
+- A server middleware now requires an active session for all device-management, history, and audit routes. Mutations require an Administrator role and CSRF validation; ReadOnly accounts can only use GET routes.
+- The dashboard now provides first-run setup, login, 15-minute inactivity sign-out, and logout. It does not store passwords or session tokens in browser storage.
+- The legacy `X-WorkWatch-Admin-Key` header no longer authorises administrator routes.
 
-The existing shared administrator key remains the active authentication mechanism until the complete replacement is implemented and tested. These primitives alone do not make WorkWatch ready for LAN, phone, or TV access. CI must pass against the latest commit before these changes are considered verified.
+The server remains bound to `127.0.0.1:5080`. This milestone is not ready for LAN, phone, or TV access. Automated CI and manual clean-Windows testing remain release gates.
 
 ## Compatibility and data preservation
 
@@ -26,7 +30,7 @@ The existing shared administrator key remains the active authentication mechanis
 ## Account bootstrap
 
 - First-run setup is available only through an explicit local operator action while the server is bound to loopback.
-- Generate a one-time setup secret using a cryptographically secure random generator; display it only in the local server console and never log it.
+- Generate a one-time setup secret using a cryptographically secure random generator; display it only in the local server console and never include it in application logs or API responses.
 - The setup flow creates the first administrator account and consumes the setup secret atomically. Once an administrator exists, setup is permanently closed unless an explicit local recovery procedure is performed.
 - Do not provide public self-registration or a default username/password.
 
@@ -42,7 +46,7 @@ The existing shared administrator key remains the active authentication mechanis
 - Generate high-entropy opaque session tokens; store only a cryptographic hash of each token in SQLite.
 - Issue cookies with HttpOnly, SameSite=Strict, Path=/, and Secure when served over HTTPS. Because the current prototype is HTTP loopback only, do not treat its cookie configuration as production-ready or enable LAN access.
 - Rotate the session identifier after login and privilege changes. Enforce idle and absolute expiry. Revoke sessions on logout and when an account is disabled or its password is changed.
-- Require a synchroniser CSRF token on every state-changing administrator request. Validate Origin when present, and reject missing/invalid CSRF tokens on mutations.
+- Require a synchroniser/double-submit CSRF token on every state-changing administrator request. Validate Origin and reject missing/invalid CSRF tokens on mutations.
 - Keep the existing Host validation, no-store headers, CSP, request-size limit, and rate limiting. Add separate login and setup throttles.
 - Apply authentication and role authorisation to every administrator API endpoint, including device listing, registration, rotation, revocation, history, and audit. Health and device heartbeat remain separate narrowly scoped endpoints.
 - Clear dashboard data and stop polling on logout, session expiry, or failed authentication.
