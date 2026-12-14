@@ -265,7 +265,15 @@ app.MapPost("/api/auth/login", async (HttpRequest request) =>
         return Results.Unauthorized();
     }
 
-    var account = await adminAccountStore.AuthenticateAsync(input.Username, input.Password);
+    WorkWatch.Server.Security.AdminAccountRecord? account;
+    try
+    {
+        account = await adminAccountStore.AuthenticateAsync(input.Username, input.Password);
+    }
+    catch (ArgumentException)
+    {
+        account = null;
+    }
     if (account is null)
     {
         await RecordAuditAsync(connectionString, "admin_sign_in_failed", request);
