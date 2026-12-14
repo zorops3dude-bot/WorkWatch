@@ -181,8 +181,8 @@ await using (var connection = new SqliteConnection(connectionString))
 }
 
  
-// Prepare the new administrator-account and session tables without changing
-// the active shared-key authentication until the complete login migration is ready.
+// Initialize individual administrator accounts and server-side sessions.
+// The former shared-key authentication path has been retired.
 var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connectionString);
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
 await adminAccountStore.InitializeAsync();
@@ -427,7 +427,7 @@ app.MapGet("/api/health", () => Results.Ok(new
 
 app.MapPost("/api/devices", async (HttpRequest request) =>
 {
-var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
+    var input = await request.ReadFromJsonAsync<RegisterDeviceRequest>();
     if (input is null || string.IsNullOrWhiteSpace(input.DisplayName))
         return Results.BadRequest(new { error = "A device displayName is required." });
 
@@ -490,7 +490,7 @@ app.MapPost("/api/heartbeat", async (HttpRequest request) =>
 
 app.MapGet("/api/devices", async (HttpRequest request) =>
 {
-await using var db = new SqliteConnection(connectionString);
+    await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var query = db.CreateCommand();
     query.CommandText = """
@@ -523,7 +523,7 @@ await using var db = new SqliteConnection(connectionString);
 
 app.MapPost("/api/devices/{id}/rotate-token", async (string id, HttpRequest request) =>
 {
-var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     var newHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newToken)));
 
     await using var db = new SqliteConnection(connectionString);
@@ -546,7 +546,7 @@ var newToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
 app.MapDelete("/api/devices/{id}", async (string id, HttpRequest request) =>
 {
-await using var db = new SqliteConnection(connectionString);
+    await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var revoke = db.CreateCommand();
     revoke.CommandText = """
@@ -567,7 +567,7 @@ await using var db = new SqliteConnection(connectionString);
 
 app.MapGet("/api/audit", async (HttpRequest request) =>
 {
-await using var db = new SqliteConnection(connectionString);
+    await using var db = new SqliteConnection(connectionString);
     await db.OpenAsync();
     var query = db.CreateCommand();
     query.CommandText = """
