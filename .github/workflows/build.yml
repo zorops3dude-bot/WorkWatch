@@ -33,6 +33,8 @@ jobs:
           Copy-Item scripts/Start-WorkWatch-Server.ps1 artifacts/WorkWatch-Server-win-x64/Start-WorkWatch-Server.ps1
           Copy-Item scripts/Reset-WorkWatch-Administrator.ps1 artifacts/WorkWatch-Server-win-x64/Reset-WorkWatch-Administrator.ps1
           Copy-Item scripts/Backup-WorkWatch-Database.ps1 artifacts/WorkWatch-Server-win-x64/Backup-WorkWatch-Database.ps1
+          Copy-Item scripts/New-WorkWatch-LanCertificate.ps1 artifacts/WorkWatch-Server-win-x64/New-WorkWatch-LanCertificate.ps1
+          Copy-Item scripts/Start-WorkWatch-LAN.ps1 artifacts/WorkWatch-Server-win-x64/Start-WorkWatch-LAN.ps1
       - name: Smoke test server API
         shell: pwsh
         run: ./scripts/Test-WorkWatch-Server.ps1 -ServerDirectory artifacts/WorkWatch-Server-win-x64

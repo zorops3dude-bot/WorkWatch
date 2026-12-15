@@ -165,9 +165,30 @@ if (args.Contains("--reset-admin", StringComparer.OrdinalIgnoreCase))
 
 var builder = WebApplication.CreateBuilder(args);
 
-// The API accepts only small JSON payloads (device registration); keep oversized
-// requests from consuming unnecessary memory on this local service.
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024);
+// Network access is opt-in. Without all LAN settings, Kestrel binds only to loopback HTTP.
+var lanCertificatePath = Environment.GetEnvironmentVariable("WorkWatch__LanCertificatePath");
+var lanCertificatePassword = Environment.GetEnvironmentVariable("WorkWatch__LanCertificatePassword");
+var lanHostNames = (Environment.GetEnvironmentVariable("WorkWatch__LanHostNames") ?? string.Empty)
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var lanSettingsProvided = !string.IsNullOrWhiteSpace(lanCertificatePath) ||
+                          !string.IsNullOrWhiteSpace(lanCertificatePassword) ||
+                          lanHostNames.Length > 0;
+var lanMode = !string.IsNullOrWhiteSpace(lanCertificatePath) &&
+              !string.IsNullOrWhiteSpace(lanCertificatePassword) &&
+              lanHostNames.Length > 0;
+if (lanSettingsProvided && !lanMode)
+    throw new InvalidOperationException("LAN mode requires a PFX path, PFX password, and explicit allowed host names.");
+if (lanMode && !File.Exists(lanCertificatePath))
+    throw new FileNotFoundException("The configured WorkWatch LAN TLS certificate was not found.", lanCertificatePath);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 16 * 1024;
+    if (lanMode)
+        options.ListenAnyIP(5080, listen => listen.UseHttps(lanCertificatePath!, lanCertificatePassword));
+    else
+        options.ListenLocalhost(5080);
+});
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -287,9 +308,13 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     var host = context.Request.Host;
-    var validHost = (host.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
-                     host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) &&
-                    (host.Port is null || host.Port == 5080);
+    var isLoopbackHost = host.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                         host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+    var isConfiguredLanHost = lanMode &&
+        lanHostNames.Contains(host.Host, StringComparer.OrdinalIgnoreCase);
+    var validHost = (isLoopbackHost || isConfiguredLanHost) &&
+                    (host.Port is null || host.Port == 5080) &&
+                    (!lanMode || context.Request.IsHttps);
     if (!validHost)
     {
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -904,7 +929,7 @@ await using var db = new SqliteConnection(connectionString);
     return Results.Ok(devices);
 }).RequireRateLimiting("admin");
 
-app.Run("http://127.0.0.1:5080");
+app.Run();
 
 static bool IsValidUsername(string? username)
 {
