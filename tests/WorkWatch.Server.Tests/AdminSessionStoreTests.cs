@@ -178,4 +178,25 @@ public sealed class AdminSessionStoreTests
         }
     }
 
-}
+
+    [Fact]
+    public async Task RevokeAllForAdmin_InvalidatesEverySessionForThatAccountOnly()
+    {
+        var path = NewDatabasePath();
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        try
+        {
+            var store = new AdminSessionStore(connectionString);
+            await store.InitializeAsync();
+            var first = await store.CreateAsync("admin-1", TimeSpan.FromHours(1));
+            var second = await store.CreateAsync("admin-1", TimeSpan.FromHours(1));
+            var other = await store.CreateAsync("admin-2", TimeSpan.FromHours(1));
+
+            Assert.Equal(2, await store.RevokeAllForAdminAsync("admin-1"));
+            Assert.False(await store.IsValidAsync(first.Token));
+            Assert.False(await store.IsValidAsync(second.Token));
+            Assert.True(await store.IsValidAsync(other.Token));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+}\n
