@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080b14">
+<title>WorkWatch TV Viewer</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+body{background:#080b14;color:#eef2ff}main{max-width:1800px;padding:24px}.tv-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.tv-top h1{font-size:clamp(28px,4vw,48px);margin:0}.tv-sub{color:#aeb8d0;margin:6px 0 0}.tv-tools{display:flex;gap:10px;flex-wrap:wrap}.tv-login{max-width:480px;margin:8vh auto}.tv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:22px}.tv-device{background:#111827;border:1px solid #29344a;border-radius:16px;padding:16px;min-width:0}.tv-device h2{font-size:20px;margin:0 0 8px}.tv-status{color:#aeb8d0;font-size:14px;min-height:22px}.tv-screen{width:100%;aspect-ratio:16/9;object-fit:contain;background:#03050a;border-radius:10px;margin-top:12px}.tv-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.tv-actions button{margin:0}.tv-empty{padding:34px;text-align:center;color:#aeb8d0;background:#111827;border:1px dashed #35415a;border-radius:16px;margin-top:22px}.tv-note{color:#aeb8d0;font-size:13px;margin-top:18px}.tv-device button{min-height:42px}#tvMessage{color:#cbd5e1;margin-top:12px}@media(max-width:600px){main{padding:14px}.tv-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header class="tv-top">
+ <div><h1>WorkWatch <span style="color:#9b8cff">TV</span></h1><p class="tv-sub">Approved live screen views · View-only · No recording</p></div>
+ <div class="tv-tools"><button id="tvFullscreen" type="button">Enter full screen</button><button id="tvSignOut" class="secondary" type="button" hidden>Sign out</button></div>
+</header>
+<section id="tvLogin" class="panel tv-login">
+ <h2 class="panel-heading">Administrator sign in</h2>
+ <label for="tvUsername">Username</label><input id="tvUsername" autocomplete="username">
+ <label for="tvPassword">Password</label><input id="tvPassword" type="password" autocomplete="current-password">
+ <button id="tvLoginButton" type="button">Sign in</button>
+ <p id="tvLoginMessage" role="status">Sign in with an authorised WorkWatch Administrator account.</p>
+ <p class="tv-note">Use the TV viewer only on the trusted company network over HTTPS. Screen sharing still requires approval on each employee laptop.</p>
+</section>
+<section id="tvContent" hidden>
+ <div class="tv-tools" style="margin-top:18px"><button id="tvRefresh" class="secondary" type="button">Refresh devices</button></div>
+ <p id="tvMessage" role="status">Loading devices…</p>
+ <div id="tvGrid" class="tv-grid"></div>
+ <p class="tv-note">Each employee must approve a request on their own laptop. The live image is temporary and is not recorded. Stop sharing at any time from the laptop or here.</p>
+</section>
+</main>
+<script src="/tv.js" defer></script>
+</body>
+</html>
