@@ -47,6 +47,8 @@ document.getElementById('tvLoginButton').addEventListener('click',async()=>{
 });
 document.getElementById('tvPassword').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('tvLoginButton').click();});
 document.getElementById('tvSignOut').addEventListener('click',async()=>{
+ for(const [deviceId,s] of sessions){try{await api('/api/screen-share/sessions/'+encodeURIComponent(s.id)+'/stop',{method:'POST'});}catch{}stopPolling(deviceId);}
+ sessions.clear();
  try{await api('/api/auth/logout',{method:'POST'});}catch{}
  await signedOut('You have signed out.');
 });
@@ -82,7 +84,9 @@ async function loadDevices(){
  if(!csrf)return;
  try{
   const r=await api('/api/devices');if(!r.ok)throw new Error('Device list unavailable ('+r.status+').');
-  const devices=await r.json();grid.replaceChildren();
+  const devices=await r.json();
+  for(const s of sessions.values()){if(s.timer)clearInterval(s.timer);s.timer=null;}
+  grid.replaceChildren();
   if(!devices.length){grid.innerHTML='<div class="tv-empty">No registered devices yet.</div>';return;}
   devices.forEach(d=>grid.append(deviceTile(d)));
   for(const [id,s] of sessions){
@@ -90,8 +94,9 @@ async function loadDevices(){
    if(!card){continue;}
    const status=card.querySelector('.tv-status'),img=card.querySelector('img'),buttons=card.querySelectorAll('button');
    buttons[0].disabled=true;buttons[1].hidden=false;
-   status.textContent=s.status==='Pending'?'Waiting for employee approval…':'Screen view session active';
-   if(s.status==='Active')img.hidden=false;
+   status.textContent=s.status==='Pending'?'Waiting for employee approval…':'LIVE · Approved · Not recording';
+   if(s.status==='Active'){img.hidden=false;const saved=objectUrls.get(id);if(saved)img.src=saved;}
+   s.timer=setInterval(()=>pollSession(id,status,img,buttons[0],buttons[1]),1200);
   }
   message.textContent=devices.length+' registered device(s) · '+devices.filter(x=>x.online).length+' online';
  }catch(e){message.textContent=e.message;}
