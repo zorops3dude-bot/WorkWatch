@@ -61,7 +61,7 @@ internal sealed class ScreenShareService : IDisposable
                 "A visible indicator will remain on screen, and you can stop sharing at any time.\r\n\r\n" +
                 "Do you approve this screen-sharing session?",
                 "WorkWatch - screen-sharing request",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
 
             using var decision = new HttpRequestMessage(HttpMethod.Post,
                 new Uri(_serverUri, "api/screen-share/device/sessions/" +
