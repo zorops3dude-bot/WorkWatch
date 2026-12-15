@@ -341,7 +341,8 @@ app.Use(async (context, next) =>
 {
     var path = context.Request.Path;
     var isAdminApi = path.StartsWithSegments("/api/devices") ||
-                     path.StartsWithSegments("/api/audit");
+                     path.StartsWithSegments("/api/audit") ||
+                     path.StartsWithSegments("/api/admin-users");
     if (!isAdminApi)
     {
         await next();
@@ -360,6 +361,13 @@ app.Use(async (context, next) =>
         (account.Role != "Administrator" && account.Role != "ReadOnly"))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    context.Items["WorkWatch.AdminAccount"] = account;
+    if (path.StartsWithSegments("/api/admin-users") && account.Role != "Administrator")
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
     }
 
@@ -502,6 +510,72 @@ app.MapPost("/api/auth/logout", async (HttpRequest request) =>
     }
     ClearAdminCookies(request);
     return Results.Ok(new { status = "signed_out" });
+}).RequireRateLimiting("admin");
+
+
+app.MapGet("/api/admin-users", async () =>
+{
+    var accounts = await adminAccountStore.ListAsync();
+    return Results.Ok(accounts.Select(account => new
+    {
+        id = account.Id,
+        username = account.Username,
+        role = account.Role,
+        createdUtc = account.CreatedUtc,
+        isDisabled = account.IsDisabled
+    }));
+}).RequireRateLimiting("admin");
+
+app.MapPost("/api/admin-users", async (CreateAdministratorRequest input, HttpRequest request) =>
+{
+    if (!IsValidUsername(input.Username) || input.Password is null ||
+        input.Password.Length is < 12 or > 256 ||
+        input.Role is not ("Administrator" or "ReadOnly"))
+        return Results.BadRequest(new { error = "Enter a valid username, a password of 12–256 characters, and a permitted role." });
+
+    try
+    {
+        var account = await adminAccountStore.CreateAsync(input.Username, input.Password, input.Role);
+        await RecordAuditAsync(connectionString, "admin_account_created", request, account.Id);
+        return Results.Created($"/api/admin-users/{account.Id}", new
+        {
+            id = account.Id,
+            username = account.Username,
+            role = account.Role,
+            createdUtc = account.CreatedUtc,
+            isDisabled = false
+        });
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "Choose a valid username, password, and role." });
+    }
+    catch (SqliteException exception) when (exception.SqliteErrorCode == 19)
+    {
+        return Results.Conflict(new { error = "That username is already in use." });
+    }
+}).RequireRateLimiting("admin");
+
+app.MapDelete("/api/admin-users/{id}", async (string id, HttpRequest request) =>
+{
+    var actor = request.HttpContext.Items["WorkWatch.AdminAccount"] as WorkWatch.Server.Security.AdminAccountRecord;
+    if (actor is null)
+        return Results.Unauthorized();
+
+    try
+    {
+        var disabled = await adminAccountStore.DisableAsync(id, actor.Id, request.HttpContext.RequestAborted);
+        if (!disabled)
+            return Results.NotFound(new { error = "Active account was not found." });
+
+        var revokedSessions = await adminSessionStore.RevokeAllForAdminAsync(id, cancellationToken: request.HttpContext.RequestAborted);
+        await RecordAuditAsync(connectionString, "admin_account_disabled", request, id);
+        return Results.Ok(new { status = "disabled", revokedSessions });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 }).RequireRateLimiting("admin");
 
 app.MapGet("/api/health", () => Results.Ok(new
@@ -831,4 +905,4 @@ record RevokedDevice(
     DateTimeOffset? RevokedUtc);
 
 record SetupAdministratorRequest(string SetupSecret, string Username, string Password);
-record AdministratorLoginRequest(string Username, string Password);
+record AdministratorLoginRequest(string Username, string Password);\nrecord CreateAdministratorRequest(string Username, string Password, string Role);
