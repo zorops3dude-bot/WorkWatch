@@ -183,6 +183,24 @@ public sealed class AdminSessionStore
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
+
+    public async Task<int> RevokeAllForAdminAsync(
+        string adminUserId, DateTimeOffset? now = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(adminUserId);
+        await using var db = new SqliteConnection(_connectionString);
+        await db.OpenAsync(cancellationToken);
+        var command = db.CreateCommand();
+        command.CommandText = """
+            UPDATE AdminSessions SET RevokedUtc = $revoked
+            WHERE AdminUserId = $userId AND RevokedUtc IS NULL;
+            """;
+        command.Parameters.AddWithValue("$revoked", (now ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("O"));
+        command.Parameters.AddWithValue("$userId", adminUserId);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<int> DeleteExpiredAsync(
         DateTimeOffset? now = null,
         CancellationToken cancellationToken = default)
