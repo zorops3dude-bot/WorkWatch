@@ -96,4 +96,6 @@ For the client, register an authorised test device in the dashboard. Copy its on
 
 Do not expose the current server to company Wi-Fi or the internet. Before enabling phone/TV or multi-PC access, complete the [security and deployment checklist](SECURITY-AND-DEPLOYMENT.md), including HTTPS, individual administrator authentication, role-based access, secure token storage and revocation, firewall restrictions, backups, audit-log protection, and employee notice/authorisation.
 
-The audit log records administrator account creation, sign-ins, failed sign-ins, sign-outs, device registrations, token rotations, and revocations. It is an initial operational audit trail, not tamper-proof or production-grade logging.
+Administrators can create separate Administrator and ReadOnly accounts and disable accounts. ReadOnly accounts can view device status and audit history but cannot change devices or accounts. Disabling another account revokes its active sessions; the currently signed-in account cannot disable itself, and the last active Administrator cannot be disabled. Account creation and disabling are recorded in the audit log.
+
+The audit log records administrator account creation and disabling, sign-ins, failed sign-ins, sign-outs, device registrations, token rotations, and revocations. It is an initial operational audit trail, not tamper-proof or production-grade logging.
