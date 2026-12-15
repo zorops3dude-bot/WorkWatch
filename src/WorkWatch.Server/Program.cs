@@ -905,4 +905,5 @@ record RevokedDevice(
     DateTimeOffset? RevokedUtc);
 
 record SetupAdministratorRequest(string SetupSecret, string Username, string Password);
-record AdministratorLoginRequest(string Username, string Password);\nrecord CreateAdministratorRequest(string Username, string Password, string Role);
+record AdministratorLoginRequest(string Username, string Password);
+record CreateAdministratorRequest(string Username, string Password, string Role);
