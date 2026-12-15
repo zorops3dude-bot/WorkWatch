@@ -39,8 +39,8 @@ Individual administrator accounts and browser sessions have now been integrated 
 - Local administrator recovery is available through `Reset-WorkWatch-Administrator.ps1`; it requires the normal server to be stopped and explicit console confirmation. Manual Windows 10 recovery testing remains outstanding.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
 - Revoked-device records are retained and visible in the dashboard history section. Locking the dashboard clears the displayed history and any one-time device tokens.
-- ReadOnly access is recognised by the API middleware, but there is not yet a supported workflow to provision ReadOnly accounts or manage administrator accounts.
+- Administrator account management is implemented in the local dashboard. Password reset/change and account re-enablement are not yet available; local administrator recovery remains the recovery path.
 
 ## Not yet ready
 
-The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback and the setup secret is local-console based. Manual Windows 10 testing of the current flows remains outstanding. Administrator account management, database restore testing, firewall policy, and employee notice are still outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
+The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback and the setup secret is local-console based. Manual Windows 10 testing of the current flows remains outstanding. Database restore testing, firewall policy, and employee notice are still outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
