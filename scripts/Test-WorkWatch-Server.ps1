@@ -75,6 +75,18 @@ try {
     if (-not $dashboardResponse.Headers.CacheControl -or -not $dashboardResponse.Headers.CacheControl.NoStore) { throw "Dashboard HTML must include Cache-Control: no-store." }
     if ($dashboardHtml -match '<script>' -or $dashboardHtml -match '\sstyle\s*=') { throw "Dashboard must not contain inline scripts or styles." }
 
+    # The dedicated TV viewer must also comply with the strict no-inline CSP.
+    $tvResponse = $client.GetAsync($baseUrl + "tv.html").GetAwaiter().GetResult()
+    $tvHtml = $tvResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    if (-not $tvResponse.IsSuccessStatusCode -or $tvHtml -notmatch '<script src="/tv.js" defer></script>' -or $tvHtml -notmatch '<link rel="stylesheet" href="/tv.css">') {
+        throw "TV viewer must load its external JavaScript and stylesheet."
+    }
+    if ($tvHtml -match '<script>' -or $tvHtml -match '<style>' -or $tvHtml -match '\sstyle\s*=') { throw "TV viewer must not contain inline scripts or styles blocked by CSP." }
+    foreach ($tvAsset in @("tv.js", "tv.css")) {
+        $tvAssetResponse = $client.GetAsync($baseUrl + $tvAsset).GetAwaiter().GetResult()
+        if (-not $tvAssetResponse.IsSuccessStatusCode) { throw "TV viewer asset failed to load: $tvAsset" }
+    }
+
     $recoveryScriptPath = Join-Path $ServerDirectory "Reset-WorkWatch-Administrator.ps1"
     if (-not (Test-Path $recoveryScriptPath)) { throw "Packaged administrator recovery script is missing." }
     $recoveryTokens = $null
