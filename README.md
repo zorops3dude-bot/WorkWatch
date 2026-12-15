@@ -15,6 +15,8 @@ The first working development milestone is implemented in the repository:
 - Responsive dashboard with device registration, online tiles, offline list, recently disconnected highlighting, expandable device tiles, device revocation, one-time device-token rotation, and administrator audit events.
 - GitHub Actions builds and publishes self-contained Windows x64 server and client packages.
 - Server API smoke tests run in CI.
+- Employee-approved, view-only screen sharing with an always-visible laptop indicator, user/admin stop controls, and no recording.
+- Dedicated Android TV browser viewer at `/tv.html`, with multi-device session tiles and full-screen mode.
 - First-run setup secret is generated at server startup and displayed in the local server console only when no administrator exists. The secret is consumed once to create the first account.
 
 This is a development prototype. CI builds and automated smoke tests do not mean it has been installed or tested on actual company laptops, phones, or an Android TV box. Use the [Windows 10 manual test checklist](docs/WINDOWS-10-MANUAL-TEST.md) before treating the local package as ready for use.
@@ -22,10 +24,10 @@ This is a development prototype. CI builds and automated smoke tests do not mean
 ## Current limitations
 
 - The server binds to `127.0.0.1:5080` and is local-PC only.
-- Phone and Android TV access are not enabled.
+- Remote access requires the explicit HTTPS LAN deployment described below; localhost mode remains local-PC only.
 - Administrator login is now based on individual accounts and browser sessions. The old shared administrator-key header no longer grants access.
 - The client does not install itself, start automatically with Windows, or run as a Windows service.
-- There is no screen viewing, screen recording, keystroke logging, employee attendance tracking, or departure inference.
+- Screen viewing is supported only during an explicitly approved, visibly indicated, view-only session. There is no screen recording, keystroke logging, employee attendance tracking, or departure inference.
 - Device revocation and one-time token rotation are implemented; replaced and revoked tokens are rejected immediately.
 - The client tray menu includes **Reconfigure this device...** so an authorised user can update the server URL or replacement token without manually deleting its settings file. The saved token remains protected with Windows DPAPI.
 
@@ -33,13 +35,14 @@ This is a development prototype. CI builds and automated smoke tests do not mean
 
 - Device connectivity and last-seen status for authorised devices.
 - A clearly named WorkWatch system-tray icon; it must not impersonate a Windows/USB system icon or conceal its purpose.
-- Dashboard layout suitable for desktop, phone, and Android TV browsers once secure network deployment is implemented.
+- Dashboard for desktop plus a dedicated Android TV browser viewer, both requiring secure network deployment for remote access.
+- Remote support viewing only after the employee approves each session; the employee and administrator can stop it.
 - Online devices shown as larger tiles; offline devices shown compactly; recent disconnects highlighted; tiles can be expanded.
 - Employee notice describing collected data, purpose, access, and retention.
 - No covert or hidden surveillance.
 - No disguised client, hidden screen capture, or stealth recording.
 - No tracking employee departures from Wi-Fi/network disconnections. Network loss is only device-connectivity status.
-- Any future remote support viewing must be separately authorised, visibly indicated on the device, and reviewed as a separate feature. It is not part of this build.
+- Remote support viewing is separately authorised for every session, visibly indicated on the device, view-only, and not recorded.
 
 ## Architecture
 
@@ -76,6 +79,10 @@ If you lose the administrator password, stop the server and run `Reset-WorkWatch
 To create a verified offline database backup, stop the server and run `Backup-WorkWatch-Database.ps1` from the extracted folder. The backup is saved under `%LOCALAPPDATA%\\WorkWatch\\Backups`. The command refuses to run while the server is active, never overwrites an existing backup, and checks SQLite integrity before reporting success. Backups contain administrator credentials (password hashes), device records, and audit history; keep them access-controlled and store a second copy in an approved secure location.
 
 The packaged launcher stores the SQLite database under `%LOCALAPPDATA%\WorkWatch`. The server generates a one-time setup secret only when no administrator account exists. It still listens only on localhost; this package does not enable phone, Android TV, or other-PC access.
+
+## Android TV viewer
+
+The dedicated TV page is available at `https://SERVERNAME:5080/tv.html` after enabling HTTPS LAN mode. Sign in with an Administrator account, choose an online laptop, and request a screen view. The employee must approve on their laptop before the live view appears. See [TV viewer setup](docs/TV-VIEWER.md).
 
 ## Local development
 
