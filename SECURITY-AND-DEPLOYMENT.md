@@ -28,7 +28,8 @@ Individual administrator accounts and browser sessions have now been integrated 
 - Dashboard HTML, assets, and API responses use `Cache-Control: no-store`.
 - Device tokens are stored as SHA-256 hashes in the database.
 - Dashboard management endpoints have a per-IP limit of 60 requests per minute; first-run setup and login have a separate 10-requests-per-minute limit.
-- The client is visibly identified as WorkWatch and does not capture screens, record keystrokes, or track employee attendance.
+- The client is visibly identified as WorkWatch. Screen viewing is view-only, starts only after the laptop user explicitly approves each request, shows an always-on stop indicator, and keeps only the latest frame in server memory. It does not record sessions, record keystrokes, or track employee attendance.
+- The default server launcher binds to loopback only. An optional LAN launcher binds to HTTPS only when a PFX certificate, password, and explicit host allowlist are supplied. It does not create firewall rules; administrators must restrict TCP 5080 to approved Domain/Private networks.
 - Administrator passwords and session tokens are not saved in browser storage. Session cookies are HttpOnly and CSRF tokens are held only as needed for requests.
 - Administrators can revoke an authorised device from its dashboard tile/list; the record is retained, the action is audited, and the old token stops working.
 - Administrators can rotate an authorised device token from its dashboard tile/list. The new token is shown once, the previous token is immediately invalidated, and the action is audited. The authorised user can enter the replacement token through the client's visible **Reconfigure this device...** tray-menu action.
@@ -39,8 +40,9 @@ Individual administrator accounts and browser sessions have now been integrated 
 - Local administrator recovery is available through `Reset-WorkWatch-Administrator.ps1`; it requires the normal server to be stopped and explicit console confirmation. Manual Windows 10 recovery testing remains outstanding.
 - Audit history currently displays the latest 100 events; a retention and export policy is still needed.
 - Revoked-device records are retained and visible in the dashboard history section. Locking the dashboard clears the displayed history and any one-time device tokens.
-- Administrator account management is implemented in the local dashboard. Password reset/change and account re-enablement are not yet available; local administrator recovery remains the recovery path.
+- Administrator account management is implemented in the dashboard. Password reset/change and account re-enablement are not yet available; local administrator recovery remains the recovery path.
+- Screen sharing has an employee-approval prompt and a visible stop control. The LAN HTTPS certificate-trust process and full multi-PC flow still require manual Windows 10 and organisation-network testing.
 
 ## Not yet ready
 
-The current account/session implementation is an initial local-use milestone, not a production identity system. The server still uses HTTP on loopback and the setup secret is local-console based. Manual Windows 10 testing of the current flows remains outstanding. Database restore testing, firewall policy, and employee notice are still outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.
+The current account/session and screen-sharing implementation is an initial milestone, not a production identity system. LAN access is opt-in and requires certificate trust on every participating PC, a restricted firewall rule, and organisational review. Manual Windows 10 testing of the complete multi-PC screen-sharing flow remains outstanding. Database restore testing, firewall policy, and employee notice are still outstanding. Host/Origin checks, CSRF protection, and rate limiting do not replace HTTPS or organisational review. Phone and Android TV access must remain disabled until the deployment checklist above has been addressed and reviewed.

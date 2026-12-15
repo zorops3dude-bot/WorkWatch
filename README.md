@@ -92,10 +92,26 @@ On first run, the server prints a one-time setup secret in the PowerShell window
 
 For the client, register an authorised test device in the dashboard. Copy its one-time device token, launch the client executable, and enter the local server URL and token in its visible setup window.
 
+## Optional HTTPS access from authorised LAN devices
+
+The default launcher remains local-only. To enable access from authorised laptops on a trusted company LAN:
+
+1. On the server PC, open PowerShell as Administrator and run `New-WorkWatch-LanCertificate.ps1`. Choose a strong PFX password and provide the server DNS name and LAN IP address if needed.
+2. Copy the generated `WorkWatch-Server-Trust.cer` to each authorised client PC. As Administrator on each client, run `Import-Certificate -FilePath .\\WorkWatch-Server-Trust.cer -CertStoreLocation Cert:\\LocalMachine\\Root`. This explicitly trusts the server certificate on that PC.
+3. On the server PC, create an inbound firewall rule for TCP 5080 restricted to the **Domain** and **Private** profiles and only the required company network. Do not create a Public-profile or internet-facing rule.
+4. Run `Start-WorkWatch-LAN.ps1` from the server package. It prompts for the PFX password and starts WorkWatch over HTTPS. Keep its PowerShell window open.
+5. On each authorised laptop, configure the WorkWatch client with `https://SERVER-NAME:5080/` or the LAN IP address included in the certificate.
+
+LAN mode is opt-in. Without the certificate settings, WorkWatch binds only to loopback. Never forward port 5080 from a router or expose it to the public internet. Complete the security and deployment checklist and obtain organisational approval before using company devices.
+
+## Screen viewing
+
+An Administrator can request a live view from an online registered device. The laptop user must approve the request on that laptop. If approved, the client shows an always-on sharing indicator and a Stop button. The feature is view-only, does not provide remote keyboard or mouse control, and sends only the latest frame; frames are held in server memory and are discarded when the session ends. Screen viewing requires the optional HTTPS LAN setup when the viewer and device are on different PCs.
+
 ## Security before network deployment
 
-Do not expose the current server to company Wi-Fi or the internet. Before enabling phone/TV or multi-PC access, complete the [security and deployment checklist](SECURITY-AND-DEPLOYMENT.md), including HTTPS, individual administrator authentication, role-based access, secure token storage and revocation, firewall restrictions, backups, audit-log protection, and employee notice/authorisation.
+Do not expose WorkWatch to the public internet. Before enabling LAN access, complete the [security and deployment checklist](SECURITY-AND-DEPLOYMENT.md), including certificate trust, restricted firewall rules, individual administrator authentication, role-based access, secure token storage and revocation, backups, audit-log protection, and employee notice/authorisation.
 
 Administrators can create separate Administrator and ReadOnly accounts and disable accounts. ReadOnly accounts can view device status and audit history but cannot change devices or accounts. Disabling another account revokes its active sessions; the currently signed-in account cannot disable itself, and the last active Administrator cannot be disabled. Account creation and disabling are recorded in the audit log.
 
-The audit log records administrator account creation and disabling, sign-ins, failed sign-ins, sign-outs, device registrations, token rotations, and revocations. It is an initial operational audit trail, not tamper-proof or production-grade logging.
+The audit log records administrator account creation and disabling, sign-ins, failed sign-ins, sign-outs, device registrations, token rotations, revocations, and screen-sharing requests, approvals, declines, and stops. It is an initial operational audit trail, not tamper-proof or production-grade logging.

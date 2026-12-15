@@ -83,6 +83,16 @@ try {
         throw "Packaged recovery script must invoke local recovery and refuse to run while the server is active."
     }
 
+
+    foreach ($lanScriptName in @("New-WorkWatch-LanCertificate.ps1", "Start-WorkWatch-LAN.ps1")) {
+        $lanScriptPath = Join-Path $ServerDirectory $lanScriptName
+        if (-not (Test-Path $lanScriptPath)) { throw "Packaged LAN setup script is missing: $lanScriptName" }
+        $lanTokens = $null
+        $lanParseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile($lanScriptPath, [ref]$lanTokens, [ref]$lanParseErrors) | Out-Null
+        if ($lanParseErrors.Count -gt 0) { throw "Packaged LAN script has PowerShell syntax errors: $lanScriptName $($lanParseErrors -join '; ')" }
+    }
+
     foreach ($asset in @("app.js", "styles.css")) {
         $assetResponse = $client.GetAsync($baseUrl + $asset).GetAwaiter().GetResult()
         if (-not $assetResponse.IsSuccessStatusCode) { throw "Dashboard asset failed to load: $asset" }
@@ -93,6 +103,7 @@ try {
             if ($appJs -notmatch 'inactivityLimitMs=15\*60\*1000' -or $appJs -notmatch 'Dashboard automatically locked after 15 minutes of inactivity') { throw "Dashboard must automatically lock after 15 minutes." }
             if ($appJs -notmatch 'rotate-token' -or $appJs -notmatch 'Rotate token') { throw "Dashboard must expose device-token rotation." }
             if ($appJs -notmatch 'ww_admin_session|api/auth/session') { throw "Dashboard must use administrator sessions." }
+            if ($appJs -notmatch 'Request screen view' -or $appJs -notmatch 'screenShareButton') { throw "Dashboard must expose the employee-approved screen-view request." }
         }
     }
 
@@ -168,6 +179,58 @@ try {
     $heartbeatResponse = $client.SendAsync($heartbeatRequest).GetAwaiter().GetResult()
     if (-not $heartbeatResponse.IsSuccessStatusCode) { throw "Device heartbeat failed: $([int]$heartbeatResponse.StatusCode)" }
 
+
+    # Screen viewing is an Administrator request followed by an explicit device-side approval.
+    $screenShareBody = @{ deviceId = $registration.id } | ConvertTo-Json -Compress
+    $screenShareCreate = Send-Request -Method "POST" -Path "api/screen-share/sessions" -Body $screenShareBody -Csrf $csrf
+    if (-not $screenShareCreate.IsSuccessStatusCode) { throw "Administrator screen-share request failed: $([int]$screenShareCreate.StatusCode)" }
+    $screenShare = $screenShareCreate.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+
+    $pendingRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $baseUrl + "api/screen-share/device/pending")
+    $pendingRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $pendingResponse = $client.SendAsync($pendingRequest).GetAwaiter().GetResult()
+    if (-not $pendingResponse.IsSuccessStatusCode) { throw "Registered device could not retrieve its pending consent request." }
+    $pendingShare = $pendingResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    if ($pendingShare.sessionId -ne $screenShare.id -or [string]::IsNullOrWhiteSpace($pendingShare.sessionToken)) {
+        throw "Pending screen-share request did not match the target device or include its session token."
+    }
+
+    $sampleFrame = [byte[]](0xFF, 0xD8, 0xFF, 0xD9)
+    $preApprovalFrame = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/screen-share/device/sessions/" + $screenShare.id + "/frame")
+    $preApprovalFrame.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $preApprovalFrame.Headers.TryAddWithoutValidation("X-WorkWatch-Screen-Token", $pendingShare.sessionToken) | Out-Null
+    $preApprovalFrame.Content = [System.Net.Http.ByteArrayContent]::new($sampleFrame)
+    $preApprovalFrame.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new("image/jpeg")
+    $preApprovalResponse = $client.SendAsync($preApprovalFrame).GetAwaiter().GetResult()
+    if ([int]$preApprovalResponse.StatusCode -ne 409) { throw "A device must approve a screen-share request before it can send frames." }
+
+    $decisionBody = @{ accept = $true; sessionToken = $pendingShare.sessionToken } | ConvertTo-Json -Compress
+    $decisionRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/screen-share/device/sessions/" + $screenShare.id + "/decision")
+    $decisionRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $decisionRequest.Content = [System.Net.Http.StringContent]::new($decisionBody, [System.Text.Encoding]::UTF8, "application/json")
+    $decisionResponse = $client.SendAsync($decisionRequest).GetAwaiter().GetResult()
+    if (-not $decisionResponse.IsSuccessStatusCode) { throw "Device approval of the screen-share request failed." }
+
+    $frameRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/screen-share/device/sessions/" + $screenShare.id + "/frame")
+    $frameRequest.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $registration.deviceToken)
+    $frameRequest.Headers.TryAddWithoutValidation("X-WorkWatch-Screen-Token", $pendingShare.sessionToken) | Out-Null
+    $frameRequest.Content = [System.Net.Http.ByteArrayContent]::new($sampleFrame)
+    $frameRequest.Content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new("image/jpeg")
+    $frameResponse = $client.SendAsync($frameRequest).GetAwaiter().GetResult()
+    if ([int]$frameResponse.StatusCode -ne 204) { throw "Approved device frame upload failed: $([int]$frameResponse.StatusCode)" }
+
+    $viewFrame = Send-Request -Method "GET" -Path ("api/screen-share/sessions/" + $screenShare.id + "/frame")
+    if (-not $viewFrame.IsSuccessStatusCode) { throw "Administrator could not retrieve the approved live frame." }
+    $returnedFrame = $viewFrame.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    if ([Convert]::ToBase64String($returnedFrame) -ne [Convert]::ToBase64String($sampleFrame)) {
+        throw "Screen-share viewer did not receive the latest in-memory frame."
+    }
+
+    $stopShare = Send-Request -Method "POST" -Path ("api/screen-share/sessions/" + $screenShare.id + "/stop") -Csrf $csrf
+    if (-not $stopShare.IsSuccessStatusCode) { throw "Administrator could not stop the screen-sharing session." }
+    $afterStopFrame = Send-Request -Method "GET" -Path ("api/screen-share/sessions/" + $screenShare.id + "/frame")
+    if ([int]$afterStopFrame.StatusCode -ne 204) { throw "Stopped screen-sharing session must discard its latest frame." }
+
     $rotateResponse = Send-Request -Method "POST" -Path ("api/devices/" + $registration.id + "/rotate-token") -Csrf $csrf
     if (-not $rotateResponse.IsSuccessStatusCode) { throw "Device token rotation failed: $([int]$rotateResponse.StatusCode)" }
     $rotated = $rotateResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
@@ -190,7 +253,7 @@ try {
     $auditResponse = Send-Request -Method "GET" -Path "api/audit"
     $events = $auditResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     $types = @($events | ForEach-Object { $_.eventType })
-    if (-not $auditResponse.IsSuccessStatusCode -or $types -notcontains "admin_account_created" -or $types -notcontains "admin_signed_in" -or $types -notcontains "device_registered" -or $types -notcontains "device_token_rotated") {
+    if (-not $auditResponse.IsSuccessStatusCode -or $types -notcontains "admin_account_created" -or $types -notcontains "admin_signed_in" -or $types -notcontains "device_registered" -or $types -notcontains "device_token_rotated" -or $types -notcontains "screen_share_requested" -or $types -notcontains "screen_share_approved_by_user" -or $types -notcontains "screen_share_stopped_by_administrator") {
         throw "Audit endpoint is missing expected account, sign-in, registration, or rotation events."
     }
 
@@ -385,7 +448,7 @@ try {
         throw "Administrator recovery must append an audit event while preserving previous audit history."
     }
 
-    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, audit, token rotation, revocation, history preservation, local administrator recovery, and verified offline database backup."
+    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, employee-approved screen sharing, in-memory frame delivery and stop cleanup, audit, token rotation, revocation, history preservation, local administrator recovery, and verified offline database backup."
 }
 finally {
     $client.Dispose()

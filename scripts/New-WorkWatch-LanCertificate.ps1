@@ -42,7 +42,7 @@ $certificate = New-SelfSignedCertificate @certificateParameters
 
 $password = Read-Host "Choose a strong PFX password (you will enter it each time the LAN server starts)" -AsSecureString
 if ($password.Length -lt 16) {
-    Remove-Item -LiteralPath $certificate.PSPath -Force
+    Remove-Item -LiteralPath ("Cert:\LocalMachine\My\" + $certificate.Thumbprint) -Force
     throw "Use a PFX password of at least 16 characters."
 }
 
