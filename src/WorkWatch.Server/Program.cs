@@ -681,7 +681,7 @@ app.MapPost("/api/screen-share/device/sessions/{id}/frame", async (string id, Ht
         return Results.Unauthorized();
     if (request.ContentType is null || !request.ContentType.StartsWith("image/jpeg", StringComparison.OrdinalIgnoreCase))
         return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-    if (request.ContentLength is > ScreenShareCoordinator.MaximumFrameBytes)
+    if (request.ContentLength.HasValue && request.ContentLength.Value > ScreenShareCoordinator.MaximumFrameBytes)
         return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
     using var buffer = new MemoryStream();
