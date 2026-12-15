@@ -1,3 +1,4 @@
+using WorkWatch.Server.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Net.Sockets;
@@ -618,14 +619,14 @@ app.MapPost("/api/screen-share/sessions", async (CreateScreenShareRequest input,
 app.MapGet("/api/screen-share/sessions/{id}", (string id) =>
 {
     var session = screenShareCoordinator.GetSession(id);
-    return session is null ? Results.NotFound() : Results.Ok(session);
+    return session is null ? (IResult)Results.NotFound() : Results.Ok(session);
 }).RequireRateLimiting("admin");
 
 app.MapGet("/api/screen-share/sessions/{id}/frame", (string id, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     var frame = screenShareCoordinator.GetLatestFrame(id);
-    return frame is null ? Results.NoContent() : Results.File(frame, "image/jpeg");
+    return frame is null ? (IResult)Results.NoContent() : Results.File(frame, "image/jpeg");
 }).RequireRateLimiting("admin");
 
 app.MapPost("/api/screen-share/sessions/{id}/stop", async (string id, HttpRequest request) =>
@@ -644,7 +645,7 @@ app.MapGet("/api/screen-share/device/pending", async (HttpRequest request) =>
     if (deviceId is null)
         return Results.Unauthorized();
     var pending = screenShareCoordinator.GetPendingForDevice(deviceId);
-    return pending is null ? Results.NoContent() : Results.Ok(pending);
+    return pending is null ? (IResult)Results.NoContent() : Results.Ok(pending);
 });
 
 app.MapPost("/api/screen-share/device/sessions/{id}/decision", async
@@ -678,9 +679,9 @@ app.MapPost("/api/screen-share/device/sessions/{id}/frame", async (string id, Ht
     var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
     if (deviceId is null)
         return Results.Unauthorized();
-    if (!request.ContentType?.StartsWith("image/jpeg", StringComparison.OrdinalIgnoreCase) == true)
+    if (request.ContentType is null || !request.ContentType.StartsWith("image/jpeg", StringComparison.OrdinalIgnoreCase))
         return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-    if (request.ContentLength > ScreenShareCoordinator.MaximumFrameBytes)
+    if (request.ContentLength is > ScreenShareCoordinator.MaximumFrameBytes)
         return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
     using var buffer = new MemoryStream();
