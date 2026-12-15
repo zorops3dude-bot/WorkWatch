@@ -66,6 +66,7 @@ try {
     $csp = [string]::Join(" ", $health.Headers.GetValues("Content-Security-Policy"))
     if ($csp -notmatch "script-src 'self'" -or $csp -match "script-src[^;]*unsafe-inline") { throw "CSP must restrict scripts to same-origin external files." }
     if ($csp -notmatch "style-src 'self'" -or $csp -match "style-src[^;]*unsafe-inline") { throw "CSP must restrict styles to same-origin stylesheets." }
+    if ($csp -notmatch "img-src[^;]*blob:") { throw "CSP must permit temporary blob URLs used for live screen frames." }
 
     $dashboardResponse = $client.GetAsync($baseUrl).GetAwaiter().GetResult()
     $dashboardHtml = $dashboardResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
