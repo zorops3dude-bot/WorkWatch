@@ -166,4 +166,67 @@ public sealed class AdminAccountStoreTests
         }
     }
 
-}
+
+    [Fact]
+    public async Task CreateAndList_StoresSeparateReadOnlyAccount()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await store.TryCreateFirstAdministratorAsync("primary.admin", "a sufficiently long password");
+
+            var created = await store.CreateAsync("viewer.user", "another sufficiently long password", "ReadOnly");
+            var accounts = await store.ListAsync();
+
+            Assert.Equal("viewer.user", created.Username);
+            Assert.Equal("ReadOnly", created.Role);
+            Assert.False(created.IsDisabled);
+            Assert.True(AdminPasswordHasher.Verify("another sufficiently long password", created.Password));
+            Assert.Contains(accounts, account => account.Id == created.Id && account.Role == "ReadOnly");
+            Assert.Null(await store.AuthenticateAsync("viewer.user", "incorrect password"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Disable_PreventsSelfDisableAndDisablingLastAdministrator()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await store.TryCreateFirstAdministratorAsync("primary.admin", "a sufficiently long password");
+            var admin = await store.FindByUsernameAsync("primary.admin");
+            Assert.NotNull(admin);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.DisableAsync(admin!.Id, admin.Id));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.DisableAsync(admin!.Id, "another-admin"));
+            Assert.NotNull(await store.AuthenticateAsync("primary.admin", "a sufficiently long password"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Disable_AllowsDisablingNonLastAdministratorAndReadOnlyAccount()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "workwatch-admin-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            var store = new AdminAccountStore(NewConnectionString(path));
+            await store.InitializeAsync();
+            await store.TryCreateFirstAdministratorAsync("primary.admin", "a sufficiently long password");
+            var second = await store.CreateAsync("second.admin", "another sufficiently long password", "Administrator");
+            var viewer = await store.CreateAsync("viewer.user", "third sufficiently long password", "ReadOnly");
+
+            Assert.True(await store.DisableAsync(second.Id, "primary-admin-id"));
+            Assert.True(await store.DisableAsync(viewer.Id, "primary-admin-id"));
+            Assert.Null(await store.AuthenticateAsync("second.admin", "another sufficiently long password"));
+            Assert.Null(await store.AuthenticateAsync("viewer.user", "third sufficiently long password"));
+            Assert.NotNull(await store.AuthenticateAsync("primary.admin", "a sufficiently long password"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+}\n
