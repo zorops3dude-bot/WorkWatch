@@ -14,6 +14,8 @@ $stderr = Join-Path $testRoot "server.err.log"
 $env:WorkWatch__DatabasePath = Join-Path $testRoot "smoke.db"
 
 $process = $null
+$lanCertificate = $null
+$lanPfxPath = $null
 $handler = [System.Net.Http.HttpClientHandler]::new()
 $handler.CookieContainer = [System.Net.CookieContainer]::new()
 $client = [System.Net.Http.HttpClient]::new($handler)
@@ -448,7 +450,65 @@ try {
         throw "Administrator recovery must append an audit event while preserving previous audit history."
     }
 
-    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, employee-approved screen sharing, in-memory frame delivery and stop cleanup, audit, token rotation, revocation, history preservation, local administrator recovery, and verified offline database backup."
+
+    # Exercise opt-in HTTPS LAN binding. The ordinary local HTTP mode was tested above.
+    Stop-Process -Id $process.Id -Force
+    $process.WaitForExit()
+    $process = $null
+    Start-Sleep -Milliseconds 500
+
+    $lanPfxPath = Join-Path $testRoot "lan-smoke.pfx"
+    $lanCertificate = New-SelfSignedCertificate -DnsName "localhost" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -Type SSLServerAuthentication -NotAfter (Get-Date).AddDays(2)
+    $lanPasswordText = "CI-Only-LAN-PFX-Password-2026!"
+    $lanPasswordSecure = ConvertTo-SecureString $lanPasswordText -AsPlainText -Force
+    Export-PfxCertificate -Cert $lanCertificate -FilePath $lanPfxPath -Password $lanPasswordSecure | Out-Null
+
+    $env:WorkWatch__LanCertificatePath = $lanPfxPath
+    $env:WorkWatch__LanCertificatePassword = $lanPasswordText
+    $env:WorkWatch__LanHostNames = "localhost"
+    $lanStdout = Join-Path $testRoot "server-lan.out.log"
+    $lanStderr = Join-Path $testRoot "server-lan.err.log"
+    $process = Start-Process -FilePath $serverExe -WorkingDirectory $ServerDirectory -PassThru -NoNewWindow -RedirectStandardOutput $lanStdout -RedirectStandardError $lanStderr
+
+    $httpsHandler = [System.Net.Http.HttpClientHandler]::new()
+    $httpsHandler.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+    $httpsClient = [System.Net.Http.HttpClient]::new($httpsHandler)
+    $httpsHealthy = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ($process.HasExited) { throw "HTTPS LAN server exited during startup. $((Get-Content $lanStderr -Raw -ErrorAction SilentlyContinue))" }
+        try {
+            $httpsHealth = $httpsClient.GetAsync("https://localhost:5080/api/health").GetAwaiter().GetResult()
+            if ($httpsHealth.IsSuccessStatusCode) { $httpsHealthy = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $httpsHealthy) { throw "Opt-in LAN mode did not start a healthy HTTPS endpoint." }
+
+    $plainHttpBlocked = $false
+    try {
+        $plainHttpResponse = $httpsClient.GetAsync("http://127.0.0.1:5080/api/health").GetAwaiter().GetResult()
+        $plainHttpBlocked = -not $plainHttpResponse.IsSuccessStatusCode
+    } catch { $plainHttpBlocked = $true }
+    if (-not $plainHttpBlocked) { throw "LAN mode must not accept plain HTTP connections." }
+
+    $spoofedLanHost = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, "https://localhost:5080/api/health")
+    $spoofedLanHost.Headers.Host = "attacker.example"
+    $spoofedLanResponse = $httpsClient.SendAsync($spoofedLanHost).GetAwaiter().GetResult()
+    if ([int]$spoofedLanResponse.StatusCode -ne 400) { throw "LAN mode must reject Host headers outside the explicit allowlist." }
+    $httpsClient.Dispose()
+
+    Stop-Process -Id $process.Id -Force
+    $process.WaitForExit()
+    $process = $null
+    Remove-Item Env:WorkWatch__LanCertificatePath -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__LanCertificatePassword -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__LanHostNames -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $lanCertificate.Thumbprint) -Force
+    $lanCertificate = $null
+    $lanPasswordText = $null
+    $lanPasswordSecure = $null
+
+    Write-Host "PASS: first-run setup, password login, secure cookie sessions, logout/revocation, CSRF, rate limits, legacy-key rejection, dashboard assets, device registration, heartbeat, employee-approved screen sharing, in-memory frame delivery and stop cleanup, HTTPS LAN binding and host allowlist, audit, token rotation, revocation, history preservation, local administrator recovery, and verified offline database backup."
 }
 finally {
     $client.Dispose()
@@ -457,5 +517,10 @@ finally {
         $process.WaitForExit()
     }
     Remove-Item Env:WorkWatch__DatabasePath -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__LanCertificatePath -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__LanCertificatePassword -ErrorAction SilentlyContinue
+    Remove-Item Env:WorkWatch__LanHostNames -ErrorAction SilentlyContinue
+    if ($lanCertificate) { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $lanCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue }
+    if ($lanPfxPath -and (Test-Path $lanPfxPath)) { Remove-Item -LiteralPath $lanPfxPath -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
