@@ -199,4 +199,4 @@ public sealed class AdminSessionStoreTests
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
-}\n
+}
