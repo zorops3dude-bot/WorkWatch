@@ -19,6 +19,7 @@ $lanPfxPath = $null
 $handler = [System.Net.Http.HttpClientHandler]::new()
 $handler.CookieContainer = [System.Net.CookieContainer]::new()
 $client = [System.Net.Http.HttpClient]::new($handler)
+$viewerClient = $null
 $baseUrl = "http://127.0.0.1:5080/"
 $origin = "http://127.0.0.1:5080"
 
@@ -146,6 +147,50 @@ try {
     if ($statusAfterSetup.setupRequired) { throw "First-run setup must close after creating an administrator." }
     $repeatSetup = Send-Request -Method "POST" -Path "api/auth/setup" -Body $setupBody
     if ([int]$repeatSetup.StatusCode -ne 409) { throw "First administrator setup must not be repeatable." }
+
+
+    $adminAccountsResponse = Send-Request -Method "GET" -Path "api/admin-users"
+    if (-not $adminAccountsResponse.IsSuccessStatusCode) { throw "Administrator account list failed." }
+    $adminAccounts = $adminAccountsResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+    $primaryAccount = @($adminAccounts | Where-Object { $_.username -eq "ci-admin" }) | Select-Object -First 1
+    if (-not $primaryAccount -or $primaryAccount.role -ne "Administrator") { throw "The signed-in administrator must appear in the account list." }
+    $selfDisableResponse = Send-Request -Method "DELETE" -Path ("api/admin-users/" + $primaryAccount.id) -Csrf $csrf
+    if ([int]$selfDisableResponse.StatusCode -ne 409) { throw "An administrator must not be able to disable their own active account." }
+
+    $viewerCreateBody = @{ username = "ci-viewer"; password = "CI-ReadOnly-Password-2026!"; role = "ReadOnly" } | ConvertTo-Json -Compress
+    $viewerCreateResponse = Send-Request -Method "POST" -Path "api/admin-users" -Body $viewerCreateBody -Csrf $csrf
+    if (-not $viewerCreateResponse.IsSuccessStatusCode) { throw "Administrator could not create a ReadOnly account: $([int]$viewerCreateResponse.StatusCode)" }
+    $viewerAccount = $viewerCreateResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+
+    $viewerHandler = [System.Net.Http.HttpClientHandler]::new()
+    $viewerHandler.CookieContainer = [System.Net.CookieContainer]::new()
+    $viewerClient = [System.Net.Http.HttpClient]::new($viewerHandler)
+    $viewerLoginBody = @{ username = "CI-VIEWER"; password = "CI-ReadOnly-Password-2026!" } | ConvertTo-Json -Compress
+    $viewerLoginRequest = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/auth/login")
+    $viewerLoginRequest.Headers.TryAddWithoutValidation("Origin", $origin) | Out-Null
+    $viewerLoginRequest.Content = [System.Net.Http.StringContent]::new($viewerLoginBody, [System.Text.Encoding]::UTF8, "application/json")
+    $viewerLoginResponse = $viewerClient.SendAsync($viewerLoginRequest).GetAwaiter().GetResult()
+    if (-not $viewerLoginResponse.IsSuccessStatusCode) { throw "ReadOnly account could not sign in." }
+    $viewerLoginData = $viewerLoginResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+
+    $viewerDevices = $viewerClient.GetAsync($baseUrl + "api/devices").GetAwaiter().GetResult()
+    if (-not $viewerDevices.IsSuccessStatusCode) { throw "ReadOnly account should be able to view device status." }
+    $viewerAdminList = $viewerClient.GetAsync($baseUrl + "api/admin-users").GetAwaiter().GetResult()
+    if ([int]$viewerAdminList.StatusCode -ne 403) { throw "ReadOnly account must not be able to list administrator accounts." }
+
+    $viewerMutation = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, $baseUrl + "api/devices")
+    $viewerMutation.Headers.TryAddWithoutValidation("Origin", $origin) | Out-Null
+    $viewerMutation.Headers.TryAddWithoutValidation("X-WorkWatch-CSRF", $viewerLoginData.csrfToken) | Out-Null
+    $viewerMutation.Content = [System.Net.Http.StringContent]::new('{"displayName":"ReadOnly Must Not Register"}', [System.Text.Encoding]::UTF8, "application/json")
+    $viewerMutationResponse = $viewerClient.SendAsync($viewerMutation).GetAwaiter().GetResult()
+    if ([int]$viewerMutationResponse.StatusCode -ne 403) { throw "ReadOnly account must not be able to mutate devices." }
+
+    $disableViewerResponse = Send-Request -Method "DELETE" -Path ("api/admin-users/" + $viewerAccount.id) -Csrf $csrf
+    if (-not $disableViewerResponse.IsSuccessStatusCode) { throw "Administrator could not disable the ReadOnly account." }
+    $disabledViewerSession = $viewerClient.GetAsync($baseUrl + "api/auth/session").GetAwaiter().GetResult()
+    if ([int]$disabledViewerSession.StatusCode -ne 401) { throw "Disabling an account must invalidate its existing browser session." }
+    $viewerClient.Dispose()
+    $viewerClient = $null
 
     $badPasswordBody = @{ username = "ci-admin"; password = "not-the-correct-password" } | ConvertTo-Json -Compress
     $badPasswordResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $badPasswordBody
@@ -310,7 +355,7 @@ try {
     # Seven auth requests have already been made in this smoke test; the next
     # three should be rejected as ordinary credential failures and the fourth
     # must be throttled with HTTP 429.
-    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    for ($attempt = 0; $attempt -lt 2; $attempt++) {
         $throttleBody = @{ username = "ci-admin"; password = "wrong-throttle-password" } | ConvertTo-Json -Compress
         $throttleResponse = Send-Request -Method "POST" -Path "api/auth/login" -Body $throttleBody
         if ([int]$throttleResponse.StatusCode -ne 401) {
@@ -516,6 +561,7 @@ try {
 }
 finally {
     $client.Dispose()
+    if ($viewerClient) { $viewerClient.Dispose() }
     if ($process -and -not $process.HasExited) {
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit()
