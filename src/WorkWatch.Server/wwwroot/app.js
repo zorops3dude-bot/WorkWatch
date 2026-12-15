@@ -149,7 +149,56 @@ async function signOut(automatic=false){
 }
 document.getElementById('lock').addEventListener('click',()=>signOut(false));
 
-function deviceCard(device){
+
+async function loadAdminAccounts(){
+ const list=document.getElementById('adminAccountList');
+ try{
+  const response=await adminFetch('/api/admin-users');
+  if(!response.ok)throw new Error('Account list request failed ('+response.status+').');
+  const accounts=await response.json();list.replaceChildren();
+  if(!accounts.length){list.textContent='No accounts found.';return;}
+  accounts.forEach(account=>{
+   const item=document.createElement('div');item.className='offline-item';
+   const title=document.createElement('strong');title.textContent=account.username+' · '+account.role;
+   const detail=document.createElement('div');detail.className='muted compact-gap';
+   detail.textContent=(account.isDisabled?'Disabled':'Active')+' · Created '+new Date(account.createdUtc).toLocaleString();
+   item.append(title,detail);
+   if(!account.isDisabled){
+    const disable=document.createElement('button');disable.type='button';disable.className='secondary revoke-button';disable.textContent='Disable account';
+    disable.addEventListener('click',async()=>{
+     if(!confirm('Disable '+account.username+'? Their existing sessions will be revoked.'))return;
+     try{
+      const result=await adminFetch('/api/admin-users/'+encodeURIComponent(account.id),{method:'DELETE'});
+      const data=await result.json().catch(()=>({}));
+      if(!result.ok)throw new Error(data.error||'Disable failed ('+result.status+').');
+      document.getElementById('adminAccountMessage').textContent='Account disabled. '+data.revokedSessions+' session(s) revoked.';
+      await loadAdminAccounts();
+     }catch(error){document.getElementById('adminAccountMessage').textContent=error.message;}
+    });
+    item.append(disable);
+   }
+   list.append(item);
+  });
+ }catch(error){list.textContent=error.message;}
+}
+document.getElementById('createAdminAccount').addEventListener('click',async()=>{
+ const username=document.getElementById('newAdminUsername').value.trim();
+ const password=document.getElementById('newAdminPassword').value;
+ const role=document.getElementById('newAdminRole').value;
+ const status=document.getElementById('adminAccountMessage');
+ if(username.length<3||password.length<12){status.textContent='Enter a username of at least 3 characters and a password of at least 12 characters.';return;}
+ status.textContent='Creating account…';
+ try{
+  const response=await adminFetch('/api/admin-users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password,role})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Account creation failed ('+response.status+').');
+  document.getElementById('newAdminUsername').value='';
+  document.getElementById('newAdminPassword').value='';
+  status.textContent='Created '+data.username+' as '+data.role+'. Give the password to the account owner through a secure channel.';
+  await loadAdminAccounts();
+ }catch(error){status.textContent=error.message;}
+});
+\nfunction deviceCard(device){
  const card=document.createElement('article');card.className='tile';card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label','Expand device '+safeText(device.displayName));
  card.addEventListener('click',()=>{card.classList.toggle('expanded');card.setAttribute('aria-expanded',card.classList.contains('expanded')?'true':'false');});
  card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click();}});
