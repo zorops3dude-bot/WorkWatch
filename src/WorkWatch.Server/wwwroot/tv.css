@@ -1,0 +1,20 @@
+.tv-page{background:#080b14;color:#eef2ff}
+.tv-main{max-width:1800px;padding:24px}
+.tv-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.tv-top h1{font-size:clamp(28px,4vw,48px);margin:0}
+.tv-brand{color:#9b8cff}
+.tv-sub{color:#aeb8d0;margin:6px 0 0}
+.tv-tools{display:flex;gap:10px;flex-wrap:wrap}
+.tv-login{max-width:480px;margin:8vh auto}
+.tv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:22px}
+.tv-device{background:#111827;border:1px solid #29344a;border-radius:16px;padding:16px;min-width:0}
+.tv-device h2{font-size:20px;margin:0 0 8px}
+.tv-status{color:#aeb8d0;font-size:14px;min-height:22px}
+.tv-screen{width:100%;aspect-ratio:16/9;object-fit:contain;background:#03050a;border-radius:10px;margin-top:12px}
+.tv-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tv-actions button{margin:0;min-height:42px}
+.tv-empty{padding:34px;text-align:center;color:#aeb8d0;background:#111827;border:1px dashed #35415a;border-radius:16px;margin-top:22px}
+.tv-note{color:#aeb8d0;font-size:13px;margin-top:18px}
+#tvMessage{color:#cbd5e1;margin-top:12px}
+.tv-content-tools{margin-top:18px}
+@media(max-width:600px){.tv-main{padding:14px}.tv-grid{grid-template-columns:1fr}}
