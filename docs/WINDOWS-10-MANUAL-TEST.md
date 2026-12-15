@@ -31,6 +31,27 @@ This checklist is for a local test on the server PC. The server remains bound to
 8. Confirm the client reconnects with the new token.
 9. Revoke the test device and confirm its old token can no longer check in and its record remains in revoked-device history.
 
+## Employee-approved screen-sharing test
+
+Run this only on a test PC you own or are authorised to administer. Keep the server on localhost for this first test.
+
+1. Start the server and sign in to the dashboard as Administrator.
+2. Register a test device and connect the WorkWatch client to `http://127.0.0.1:5080`.
+3. On the dashboard, choose **Request screen view** for the online test device.
+4. On the laptop, confirm the WorkWatch approval prompt clearly identifies the request. Choose **No** and verify that no screen image appears.
+5. Request again and choose **Yes**. Confirm the visible always-on-top indicator says screen sharing is active and view-only.
+6. Confirm the dashboard displays the test PC's screen. Check that the image updates while the session remains active.
+7. Stop sharing from the laptop indicator. Confirm the dashboard stops displaying frames and returns to the request state.
+8. Repeat the approval test, then use the dashboard's **Stop viewing** control. Confirm the laptop indicator closes and screen capture stops.
+9. Repeat once more and close the indicator with its window close button. Confirm this also stops sharing.
+10. Confirm a declined or stopped session cannot send additional frames.
+
+The local test verifies consent, capture, display, and stop controls on one PC. It does **not** verify HTTPS LAN access or Android TV compatibility.
+
+## Android TV and second-PC test
+
+Only after the local screen-sharing test passes, follow [TV viewer setup](TV-VIEWER.md) and the HTTPS LAN setup in the README. Use a test laptop and the company TV box only with IT approval. Verify certificate trust, employee approval, live display, full-screen mode, and stopping from both the laptop and TV. Do not bypass certificate warnings or open the server to Public networks or the internet.
+
 ## Security and recovery
 
 - Confirm the dashboard signs out when **Lock / sign out** is selected and clears any displayed one-time device token.
