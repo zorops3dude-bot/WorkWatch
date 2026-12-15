@@ -2,7 +2,8 @@ param(
     [string]$DnsName = $env:COMPUTERNAME,
     [string]$IpAddress = "",
     [string]$PfxPath = (Join-Path $env:ProgramData "WorkWatch\server.pfx"),
-    [string]$TrustCertificatePath = (Join-Path $PSScriptRoot "WorkWatch-Server-Trust.cer")
+    [string]$TrustCertificatePath = (Join-Path $PSScriptRoot "WorkWatch-Server-Trust.cer"),
+    [System.Security.SecureString]$PfxPassword
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +41,8 @@ $certificateParameters = @{
 }
 $certificate = New-SelfSignedCertificate @certificateParameters
 
-$password = Read-Host "Choose a strong PFX password (you will enter it each time the LAN server starts)" -AsSecureString
+$password = $PfxPassword
+if ($null -eq $password) { $password = Read-Host "Choose a strong PFX password (you will enter it each time the LAN server starts)" -AsSecureString }
 if ($password.Length -lt 16) {
     Remove-Item -LiteralPath ("Cert:\LocalMachine\My\" + $certificate.Thumbprint) -Force
     throw "Use a PFX password of at least 16 characters."
@@ -64,3 +66,4 @@ Write-Host "Public trust certificate: $TrustCertificatePath"
 Write-Host "Copy only the .cer trust certificate to authorised client PCs. Never copy the PFX."
 Write-Host "Import the .cer into LocalMachine\Root on each authorised client PC."
 Write-Host "Keep the PFX password private; it is not saved by this script."
+Write-Output $certificate.Thumbprint

@@ -458,10 +458,13 @@ try {
     Start-Sleep -Milliseconds 500
 
     $lanPfxPath = Join-Path $testRoot "lan-smoke.pfx"
-    $lanCertificate = New-SelfSignedCertificate -DnsName "localhost" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -Type SSLServerAuthentication -NotAfter (Get-Date).AddDays(2)
+    $lanCerPath = Join-Path $testRoot "lan-smoke-trust.cer"
     $lanPasswordText = "CI-Only-LAN-PFX-Password-2026!"
     $lanPasswordSecure = ConvertTo-SecureString $lanPasswordText -AsPlainText -Force
-    Export-PfxCertificate -Cert $lanCertificate -FilePath $lanPfxPath -Password $lanPasswordSecure | Out-Null
+    $certificateScriptPath = Join-Path $ServerDirectory "New-WorkWatch-LanCertificate.ps1"
+    $lanThumbprint = & $certificateScriptPath -DnsName "localhost" -PfxPath $lanPfxPath -TrustCertificatePath $lanCerPath -PfxPassword $lanPasswordSecure | Select-Object -Last 1
+    if ([string]::IsNullOrWhiteSpace([string]$lanThumbprint)) { throw "LAN certificate creation script did not return a certificate thumbprint." }
+    $lanCertificate = Get-Item ("Cert:\LocalMachine\My\" + [string]$lanThumbprint)
 
     $env:WorkWatch__LanCertificatePath = $lanPfxPath
     $env:WorkWatch__LanCertificatePassword = $lanPasswordText
@@ -503,7 +506,8 @@ try {
     Remove-Item Env:WorkWatch__LanCertificatePath -ErrorAction SilentlyContinue
     Remove-Item Env:WorkWatch__LanCertificatePassword -ErrorAction SilentlyContinue
     Remove-Item Env:WorkWatch__LanHostNames -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $lanCertificate.Thumbprint) -Force
+    Remove-Item -LiteralPath ("Cert:\LocalMachine\My\" + $lanCertificate.Thumbprint) -Force
+    Remove-Item -LiteralPath ("Cert:\LocalMachine\Root\" + $lanCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue
     $lanCertificate = $null
     $lanPasswordText = $null
     $lanPasswordSecure = $null
@@ -520,7 +524,10 @@ finally {
     Remove-Item Env:WorkWatch__LanCertificatePath -ErrorAction SilentlyContinue
     Remove-Item Env:WorkWatch__LanCertificatePassword -ErrorAction SilentlyContinue
     Remove-Item Env:WorkWatch__LanHostNames -ErrorAction SilentlyContinue
-    if ($lanCertificate) { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $lanCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue }
+    if ($lanCertificate) {
+        Remove-Item -LiteralPath ("Cert:\LocalMachine\My\" + $lanCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath ("Cert:\LocalMachine\Root\" + $lanCertificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+    }
     if ($lanPfxPath -and (Test-Path $lanPfxPath)) { Remove-Item -LiteralPath $lanPfxPath -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
