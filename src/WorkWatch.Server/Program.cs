@@ -262,6 +262,7 @@ await using (var connection = new SqliteConnection(connectionString))
 // The former shared-key authentication path has been retired.
 var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connectionString);
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
+var screenShareCoordinator = new WorkWatch.Server.Security.ScreenShareCoordinator();
 await adminAccountStore.InitializeAsync();
 await adminSessionStore.InitializeAsync();
 await adminSessionStore.DeleteExpiredAsync();
@@ -339,10 +340,23 @@ app.UseRateLimiter();
 // session. Mutations additionally require a same-origin CSRF token.
 app.Use(async (context, next) =>
 {
+    if (context.Request.Path.StartsWithSegments("/api/screen-share/device/sessions") &&
+        context.Request.Path.Value?.EndsWith("/frame", StringComparison.OrdinalIgnoreCase) == true)
+    {
+        var bodyLimit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (bodyLimit is { IsReadOnly: false })
+            bodyLimit.MaxRequestBodySize = ScreenShareCoordinator.MaximumFrameBytes;
+    }
+    await next();
+});
+
+app.Use(async (context, next) =>
+{
     var path = context.Request.Path;
     var isAdminApi = path.StartsWithSegments("/api/devices") ||
                      path.StartsWithSegments("/api/audit") ||
-                     path.StartsWithSegments("/api/admin-users");
+                     path.StartsWithSegments("/api/admin-users") ||
+                     path.StartsWithSegments("/api/screen-share/sessions");
     if (!isAdminApi)
     {
         await next();
@@ -365,7 +379,7 @@ app.Use(async (context, next) =>
     }
 
     context.Items["WorkWatch.AdminAccount"] = account;
-    if (path.StartsWithSegments("/api/admin-users") && account.Role != "Administrator")
+    if ((path.StartsWithSegments("/api/admin-users") || path.StartsWithSegments("/api/screen-share/sessions")) && account.Role != "Administrator")
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
@@ -577,6 +591,120 @@ app.MapDelete("/api/admin-users/{id}", async (string id, HttpRequest request) =>
         return Results.Conflict(new { error = exception.Message });
     }
 }).RequireRateLimiting("admin");
+
+
+app.MapPost("/api/screen-share/sessions", async (CreateScreenShareRequest input, HttpRequest request) =>
+{
+    if (string.IsNullOrWhiteSpace(input.DeviceId) || input.DeviceId.Length > 128)
+        return Results.BadRequest(new { error = "A valid device ID is required." });
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync();
+    var lookup = db.CreateCommand();
+    lookup.CommandText = "SELECT DisplayName FROM Devices WHERE Id = $id AND IsRevoked = 0;";
+    lookup.Parameters.AddWithValue("$id", input.DeviceId);
+    var deviceName = await lookup.ExecuteScalarAsync() as string;
+    if (deviceName is null)
+        return Results.NotFound(new { error = "Active device was not found." });
+
+    var session = screenShareCoordinator.Create(input.DeviceId, deviceName);
+    if (session is null)
+        return Results.Conflict(new { error = "A screen-sharing request is already pending or active for this device." });
+
+    await RecordAuditAsync(connectionString, "screen_share_requested", request, input.DeviceId);
+    return Results.Created($"/api/screen-share/sessions/{session.Id}", session);
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/screen-share/sessions/{id}", (string id) =>
+{
+    var session = screenShareCoordinator.GetSession(id);
+    return session is null ? Results.NotFound() : Results.Ok(session);
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/screen-share/sessions/{id}/frame", (string id, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    var frame = screenShareCoordinator.GetLatestFrame(id);
+    return frame is null ? Results.NoContent() : Results.File(frame, "image/jpeg");
+}).RequireRateLimiting("admin");
+
+app.MapPost("/api/screen-share/sessions/{id}/stop", async (string id, HttpRequest request) =>
+{
+    var session = screenShareCoordinator.GetSession(id);
+    if (session is null || !screenShareCoordinator.StopByAdministrator(id))
+        return Results.Conflict(new { error = "The screen-sharing session is no longer active." });
+    await RecordAuditAsync(connectionString, "screen_share_stopped_by_administrator", request, session.DeviceId);
+    return Results.Ok(new { status = "stopped" });
+}).RequireRateLimiting("admin");
+
+// Device endpoints use the registered device token, not administrator cookies.
+app.MapGet("/api/screen-share/device/pending", async (HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    var pending = screenShareCoordinator.GetPendingForDevice(deviceId);
+    return pending is null ? Results.NoContent() : Results.Ok(pending);
+});
+
+app.MapPost("/api/screen-share/device/sessions/{id}/decision", async
+    (string id, ScreenShareDecisionRequest input, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    if (!screenShareCoordinator.Decide(id, deviceId, input.SessionToken, input.Accept))
+        return Results.Conflict(new { error = "The screen-sharing request expired or is no longer pending." });
+
+    await RecordAuditAsync(connectionString,
+        input.Accept ? "screen_share_approved_by_user" : "screen_share_declined_by_user",
+        request, deviceId);
+    return Results.Ok(new { status = input.Accept ? "active" : "declined" });
+});
+
+app.MapGet("/api/screen-share/device/sessions/{id}", async (string id, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    var session = screenShareCoordinator.GetSession(id);
+    if (session is null || session.DeviceId != deviceId)
+        return Results.NotFound();
+    return Results.Ok(session);
+});
+
+app.MapPost("/api/screen-share/device/sessions/{id}/frame", async (string id, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    if (!request.ContentType?.StartsWith("image/jpeg", StringComparison.OrdinalIgnoreCase) == true)
+        return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+    if (request.ContentLength > ScreenShareCoordinator.MaximumFrameBytes)
+        return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+    using var buffer = new MemoryStream();
+    await request.Body.CopyToAsync(buffer, request.HttpContext.RequestAborted);
+    if (buffer.Length is 0 or > ScreenShareCoordinator.MaximumFrameBytes)
+        return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+    var sessionToken = request.Headers["X-WorkWatch-Screen-Token"].ToString();
+    if (!screenShareCoordinator.TryStoreFrame(id, deviceId, sessionToken, buffer.ToArray()))
+        return Results.Conflict(new { error = "The session is not approved, has ended, or the frame arrived too quickly." });
+    return Results.NoContent();
+});
+
+app.MapPost("/api/screen-share/device/sessions/{id}/stop", async (string id, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    var sessionToken = request.Headers["X-WorkWatch-Screen-Token"].ToString();
+    if (!screenShareCoordinator.StopByDevice(id, deviceId, sessionToken))
+        return Results.Conflict(new { error = "The screen-sharing session is no longer active." });
+    await RecordAuditAsync(connectionString, "screen_share_stopped_by_user", request, deviceId);
+    return Results.Ok(new { status = "stopped" });
+});
 
 app.MapGet("/api/health", () => Results.Ok(new
 {
@@ -876,6 +1004,20 @@ static async Task RecordAuditAsync(
     await insert.ExecuteNonQueryAsync();
 }
 
+static async Task<string?> GetActiveDeviceIdAsync(HttpRequest request, string connectionString)
+{
+    var token = GetBearerToken(request);
+    if (token is null)
+        return null;
+    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync(request.HttpContext.RequestAborted);
+    var query = db.CreateCommand();
+    query.CommandText = "SELECT Id FROM Devices WHERE DeviceTokenHash = $hash AND IsRevoked = 0 LIMIT 1;";
+    query.Parameters.AddWithValue("$hash", hash);
+    return await query.ExecuteScalarAsync(request.HttpContext.RequestAborted) as string;
+}
+
 static string? GetBearerToken(HttpRequest request)
 {
     var header = request.Headers.Authorization.ToString();
@@ -906,4 +1048,6 @@ record RevokedDevice(
 
 record SetupAdministratorRequest(string SetupSecret, string Username, string Password);
 record AdministratorLoginRequest(string Username, string Password);
+record CreateScreenShareRequest(string DeviceId);
+record ScreenShareDecisionRequest(bool Accept, string SessionToken);
 record CreateAdministratorRequest(string Username, string Password, string Role);
