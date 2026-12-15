@@ -98,8 +98,8 @@ The default launcher remains local-only. To enable access from authorised laptop
 
 1. On the server PC, open PowerShell as Administrator and run `New-WorkWatch-LanCertificate.ps1`. Choose a strong PFX password and provide the server DNS name and LAN IP address if needed.
 2. Copy the generated `WorkWatch-Server-Trust.cer` to each authorised client PC. As Administrator on each client, run `Import-Certificate -FilePath .\\WorkWatch-Server-Trust.cer -CertStoreLocation Cert:\\LocalMachine\\Root`. This explicitly trusts the server certificate on that PC.
-3. On the server PC, create an inbound firewall rule for TCP 5080 restricted to the **Domain** and **Private** profiles and only the required company network. Do not create a Public-profile or internet-facing rule.
-4. Run `Start-WorkWatch-LAN.ps1` from the server package. It prompts for the PFX password and starts WorkWatch over HTTPS. Keep its PowerShell window open.
+3. On the server PC, create an inbound firewall rule for TCP 5080 restricted to the **Domain** and **Private** profiles and the local subnet only: `New-NetFirewallRule -DisplayName "WorkWatch HTTPS" -Direction Inbound -Protocol TCP -LocalPort 5080 -Action Allow -Profile Domain,Private -RemoteAddress LocalSubnet`. Do not create a Public-profile or internet-facing rule.
+4. Run PowerShell as Administrator and start `Start-WorkWatch-LAN.ps1` from the server package. It prompts for the PFX password and starts WorkWatch over HTTPS. Keep its PowerShell window open.
 5. On each authorised laptop, configure the WorkWatch client with `https://SERVER-NAME:5080/` or the LAN IP address included in the certificate.
 
 LAN mode is opt-in. Without the certificate settings, WorkWatch binds only to loopback. Never forward port 5080 from a router or expose it to the public internet. Complete the security and deployment checklist and obtain organisational approval before using company devices.

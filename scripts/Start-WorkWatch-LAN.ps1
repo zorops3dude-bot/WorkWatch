@@ -4,6 +4,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "Run this LAN server launcher from PowerShell as Administrator."
+}
 $serverExe = Join-Path $PSScriptRoot "WorkWatch.Server.exe"
 $pfxPath = Join-Path $env:ProgramData "WorkWatch\server.pfx"
 if (-not (Test-Path $serverExe)) { throw "WorkWatch.Server.exe was not found beside this script." }

@@ -17,13 +17,17 @@ const recentlyDisconnectedUntil=new Map();
 
 function safeText(value){return String(value??'');}
 function setAuthMessage(text){authMessage.textContent=text;}
+function clearScreenShareImage(){
+ const image=document.getElementById('screenShareImage');
+ image.hidden=true;image.removeAttribute('src');
+ if(screenShareFrameUrl){URL.revokeObjectURL(screenShareFrameUrl);screenShareFrameUrl='';}
+}
 function stopScreenSharePolling(){
  if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
- if(screenShareFrameUrl){URL.revokeObjectURL(screenShareFrameUrl);screenShareFrameUrl='';}
+ clearScreenShareImage();
  screenShareSessionId='';
+ document.getElementById('stopScreenShare').hidden=true;
  document.getElementById('screenSharePanel').hidden=true;
- document.getElementById('screenShareImage').hidden=true;
- document.getElementById('screenShareImage').removeAttribute('src');
 }
 function stopDashboardTimers(){
  stopScreenSharePolling();
@@ -148,6 +152,9 @@ document.getElementById('setupPassword').addEventListener('keydown',event=>{if(e
 
 async function signOut(automatic=false){
  const token=csrfToken;
+ if(token&&screenShareSessionId){
+  try{await fetch('/api/screen-share/sessions/'+encodeURIComponent(screenShareSessionId)+'/stop',{method:'POST',headers:{'X-WorkWatch-CSRF':token},credentials:'same-origin',cache:'no-store'});}catch{}
+ }
  stopDashboardTimers();
  try{
   if(token){
@@ -225,7 +232,8 @@ async function startScreenShare(device){
  const status=document.getElementById('screenShareStatus');
  document.getElementById('screenSharePanel').hidden=false;
  status.textContent='Sending a screen-view request to '+safeText(device.displayName)+'…';
- document.getElementById('screenShareImage').hidden=true;
+ clearScreenShareImage();
+ document.getElementById('stopScreenShare').hidden=false;
  try{
   const response=await adminFetch('/api/screen-share/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device.id})});
   const data=await response.json().catch(()=>({}));
@@ -255,7 +263,8 @@ async function pollScreenShareSession(){
   }
   status.textContent='Screen-sharing session '+safeText(session.status.toLowerCase())+'.';
   if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
-  document.getElementById('screenShareImage').hidden=true;
+  clearScreenShareImage();
+  document.getElementById('stopScreenShare').hidden=true;
  }catch(error){
   status.textContent=error.message;
   if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}

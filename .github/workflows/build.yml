@@ -21,6 +21,8 @@ jobs:
         run: dotnet restore src/WorkWatch.Server/WorkWatch.Server.csproj
       - name: Build server
         run: dotnet build src/WorkWatch.Server/WorkWatch.Server.csproj --no-restore --configuration Release
+      - name: Validate dashboard JavaScript
+        run: node --check src/WorkWatch.Server/wwwroot/app.js
       - name: Restore security tests
         run: dotnet restore tests/WorkWatch.Server.Tests/WorkWatch.Server.Tests.csproj
       - name: Run security tests
