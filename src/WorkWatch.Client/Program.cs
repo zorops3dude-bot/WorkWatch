@@ -109,7 +109,7 @@ internal sealed class SetupForm : Form
         }
         Text = "WorkWatch first-time setup";
         Width = 480;
-        Height = 310;
+        Height = 345;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -120,13 +120,14 @@ internal sealed class SetupForm : Form
         Controls.Add(_server);
         Controls.Add(new Label { Left = 18, Top = 88, Width = 420, Height = 18, Text = "One-time registered device token" });
         Controls.Add(_token);
-        Controls.Add(new Label { Left = 18, Top = 155, Width = 420, Height = 42, Text = "This visible client sends device check-ins only. No screen capture or keystroke recording. Use localhost for testing or HTTPS for a secured server." });
+        Controls.Add(new Label { Left = 18, Top = 155, Width = 420, Height = 66, Text = "This visible client sends device check-ins. Screen sharing happens only after you approve a request. It is view-only, visibly indicated, not recorded, and you can stop it at any time. Use HTTPS for a secured server." });
+        _error.Top = 226;
         Controls.Add(_error);
 
-        var save = new Button { Text = "Save and start WorkWatch", Left = 18, Top = 242, Width = 220, Height = 30 };
+        var save = new Button { Text = "Save and start WorkWatch", Left = 18, Top = 274, Width = 220, Height = 30 };
         save.Click += (_, _) => SaveSettings();
         Controls.Add(save);
-        var cancel = new Button { Text = "Cancel", Left = 250, Top = 242, Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = "Cancel", Left = 250, Top = 274, Width = 90, Height = 30, DialogResult = DialogResult.Cancel };
         Controls.Add(cancel);
         AcceptButton = save;
         CancelButton = cancel;
