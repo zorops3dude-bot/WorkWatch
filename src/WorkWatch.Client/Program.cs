@@ -163,6 +163,7 @@ internal sealed class TrayStatusForm : Form
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _heartbeatTimer;
     private bool _checking;
+    private readonly ScreenShareService _screenShareService;
 
     public TrayStatusForm(Uri serverUri, string deviceToken, string configPath)
     {
@@ -188,6 +189,7 @@ internal sealed class TrayStatusForm : Form
         menu.Items.Add("Open WorkWatch", null, (_, _) => ShowWindow());
         menu.Items.Add("Check connection now", null, async (_, _) => await SendHeartbeatAsync());
         menu.Items.Add("Reconfigure this device...", null, (_, _) => ReconfigureDevice());
+        menu.Items.Add("Stop screen sharing", null, (_, _) => _screenShareService.Stop());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit WorkWatch", null, (_, _) => Close());
 
@@ -201,15 +203,18 @@ internal sealed class TrayStatusForm : Form
         _trayIcon.DoubleClick += (_, _) => ShowWindow();
 
         _heartbeatTimer = new System.Windows.Forms.Timer { Interval = 15_000 };
+        _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus);
         _heartbeatTimer.Tick += async (_, _) => await SendHeartbeatAsync();
         Shown += async (_, _) =>
         {
             await SendHeartbeatAsync();
             _heartbeatTimer.Start();
+            _screenShareService.Start();
         };
         FormClosed += (_, _) =>
         {
             _heartbeatTimer.Stop();
+            _screenShareService.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _http.Dispose();

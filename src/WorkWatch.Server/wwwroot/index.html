@@ -52,6 +52,13 @@
   <div id="adminAccountMessage" class="hint" role="status" aria-live="polite"></div>
   <div id="adminAccountList" class="offline-list"></div>
  </section>
+ <section class="panel screen-share-panel" id="screenSharePanel" hidden>
+  <h2 class="panel-heading">Live screen view</h2>
+  <p class="hint">View-only session. The laptop user approved the request. No recording is made; the user can stop sharing from their visible WorkWatch window.</p>
+  <div id="screenShareStatus" role="status">Waiting for approval…</div>
+  <img id="screenShareImage" alt="Live screen shared by the authorised device" hidden>
+  <button id="stopScreenShare" class="secondary" type="button">Stop viewing</button>
+ </section>
  <section class="stats" aria-live="polite">
   <div class="stat"><span class="muted">Registered devices</span><strong id="total">—</strong></div>
   <div class="stat"><span class="muted">Online</span><strong id="online">—</strong></div>
@@ -66,7 +73,7 @@
  <div class="section-title"><h2>Administrator audit log</h2><span class="muted">Latest 100 events</span></div>
  <section class="panel" aria-live="polite"><div id="auditList" class="offline-list"><p class="muted">Loading…</p></div></section>
 </div>
-<footer>WorkWatch prototype · Connectivity status only. This dashboard does not capture screens, record keystrokes, or monitor employee departures. Keep monitoring disclosed and authorised.</footer>
+<footer>WorkWatch prototype · Connectivity status only. Screen viewing is available only after the device user explicitly approves each session. WorkWatch does not record sessions, capture keystrokes, or monitor employee departures. Keep monitoring disclosed and authorised.</footer>
 </main>
 <script src="/app.js" defer></script>
 </body>

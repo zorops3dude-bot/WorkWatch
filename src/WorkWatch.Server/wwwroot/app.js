@@ -5,6 +5,10 @@ const message=document.getElementById('message');
 const onlineTiles=document.getElementById('onlineTiles');
 const offlineList=document.getElementById('offlineList');
 let csrfToken='';
+let currentRole='';
+let screenShareSessionId='';
+let screenShareStatusTimer=null;
+let screenShareFrameUrl='';
 let refreshTimer=null;
 let inactivityTimer=null;
 const inactivityLimitMs=15*60*1000;
@@ -13,7 +17,16 @@ const recentlyDisconnectedUntil=new Map();
 
 function safeText(value){return String(value??'');}
 function setAuthMessage(text){authMessage.textContent=text;}
+function stopScreenSharePolling(){
+ if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
+ if(screenShareFrameUrl){URL.revokeObjectURL(screenShareFrameUrl);screenShareFrameUrl='';}
+ screenShareSessionId='';
+ document.getElementById('screenSharePanel').hidden=true;
+ document.getElementById('screenShareImage').hidden=true;
+ document.getElementById('screenShareImage').removeAttribute('src');
+}
 function stopDashboardTimers(){
+ stopScreenSharePolling();
  if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}
  if(inactivityTimer){clearTimeout(inactivityTimer);inactivityTimer=null;}
 }
@@ -43,6 +56,7 @@ function showAuthForms(setupRequired){
  document.getElementById('loginForm').hidden=setupRequired;
 }
 function showDashboard(user){
+ currentRole=user.role||'';
  authPanel.hidden=true;
  dashboardContent.hidden=false;
  document.getElementById('lock').hidden=false;
@@ -198,7 +212,79 @@ document.getElementById('createAdminAccount').addEventListener('click',async()=>
   await loadAdminAccounts();
  }catch(error){status.textContent=error.message;}
 });
-\nfunction deviceCard(device){
+
+function screenShareButton(device){
+ const button=document.createElement('button');
+ button.type='button';button.className='secondary screen-share-button';
+ button.textContent='Request screen view';
+ button.addEventListener('click',event=>{event.stopPropagation();startScreenShare(device);});
+ return button;
+}
+async function startScreenShare(device){
+ if(currentRole!=='Administrator')return;
+ const status=document.getElementById('screenShareStatus');
+ document.getElementById('screenSharePanel').hidden=false;
+ status.textContent='Sending a screen-view request to '+safeText(device.displayName)+'…';
+ document.getElementById('screenShareImage').hidden=true;
+ try{
+  const response=await adminFetch('/api/screen-share/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:device.id})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Could not request screen view ('+response.status+').');
+  screenShareSessionId=data.id;
+  status.textContent='Request sent. Waiting for the laptop user to approve…';
+  if(screenShareStatusTimer)clearInterval(screenShareStatusTimer);
+  screenShareStatusTimer=setInterval(pollScreenShareSession,1500);
+  await pollScreenShareSession();
+ }catch(error){status.textContent=error.message;}
+}
+async function pollScreenShareSession(){
+ if(!screenShareSessionId)return;
+ const status=document.getElementById('screenShareStatus');
+ try{
+  const response=await adminFetch('/api/screen-share/sessions/'+encodeURIComponent(screenShareSessionId));
+  if(!response.ok)throw new Error('Session status unavailable ('+response.status+').');
+  const session=await response.json();
+  if(session.status==='Pending'){
+   status.textContent='Waiting for '+safeText(session.deviceName)+' to approve the request…';
+   return;
+  }
+  if(session.status==='Active'){
+   status.textContent='Connected to '+safeText(session.deviceName)+' · View-only · Not recording';
+   await loadScreenShareFrame();
+   return;
+  }
+  status.textContent='Screen-sharing session '+safeText(session.status.toLowerCase())+'.';
+  if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
+  document.getElementById('screenShareImage').hidden=true;
+ }catch(error){
+  status.textContent=error.message;
+  if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
+ }
+}
+async function loadScreenShareFrame(){
+ if(!screenShareSessionId)return;
+ try{
+  const response=await fetch('/api/screen-share/sessions/'+encodeURIComponent(screenShareSessionId)+'/frame',{credentials:'same-origin',cache:'no-store'});
+  if(response.status===204||!response.ok)return;
+  const blob=await response.blob();
+  const url=URL.createObjectURL(blob);
+  const image=document.getElementById('screenShareImage');
+  const previous=screenShareFrameUrl;
+  screenShareFrameUrl=url;
+  image.src=url;image.hidden=false;
+  if(previous)URL.revokeObjectURL(previous);
+ }catch{}
+}
+document.getElementById('stopScreenShare').addEventListener('click',async()=>{
+ if(!screenShareSessionId)return;
+ const id=screenShareSessionId;
+ try{await adminFetch('/api/screen-share/sessions/'+encodeURIComponent(id)+'/stop',{method:'POST'});}catch{}
+ document.getElementById('screenShareStatus').textContent='You stopped the screen-sharing session.';
+ if(screenShareStatusTimer){clearInterval(screenShareStatusTimer);screenShareStatusTimer=null;}
+ document.getElementById('screenShareImage').hidden=true;
+});
+
+function deviceCard(device){
  const card=document.createElement('article');card.className='tile';card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label','Expand device '+safeText(device.displayName));
  card.addEventListener('click',()=>{card.classList.toggle('expanded');card.setAttribute('aria-expanded',card.classList.contains('expanded')?'true':'false');});
  card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();card.click();}});
@@ -208,7 +294,7 @@ document.getElementById('createAdminAccount').addEventListener('click',async()=>
  const details=document.createElement('div');details.className='tile-details';
  const id=document.createElement('p');id.textContent='Device ID: '+safeText(device.id);
  const created=document.createElement('p');created.textContent='Registered: '+(device.createdUtc?new Date(device.createdUtc).toLocaleString():'Unknown');
- details.append(id,created);card.append(title,status,last,details,rotateButton(device),revokeButton(device));return card;
+ details.append(id,created);card.append(title,status,last,details,rotateButton(device),revokeButton(device));if(currentRole==='Administrator')card.append(screenShareButton(device));return card;
 }
 function offlineCard(device){
  const item=document.createElement('div');item.className='offline-item';

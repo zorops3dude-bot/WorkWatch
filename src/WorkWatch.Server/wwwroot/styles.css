@@ -25,3 +25,9 @@ footer{color:#8993aa;font-size:12px;margin-top:30px;line-height:1.6}
 .panel-heading{font-size:18px;margin:0 0 12px}
 
 .compact-gap{margin-top:5px}.revoke-button{margin-top:12px;background:#472b36;border-color:#8b4658}.token-output{width:100%;margin-top:8px}.token-copy{margin-top:8px}.offline-item.recently-disconnected{border-color:#d6a64c}
+
+.screen-share-button{margin-top:12px;background:#343b66;border-color:#7b86df}
+.screen-share-panel{overflow:hidden}
+#screenShareStatus{margin:10px 0 14px;color:#cbd3e8;font-size:14px}
+#screenShareImage{display:block;width:100%;max-height:75vh;object-fit:contain;background:#080b12;border:1px solid #46506a;border-radius:10px;margin:12px 0}
+#stopScreenShare{margin-top:8px}
