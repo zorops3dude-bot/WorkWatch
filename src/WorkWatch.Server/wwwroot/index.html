@@ -40,6 +40,18 @@
   <p class="hint">Register only company devices whose users have been informed. The device token appears once; copy it into that laptop's WorkWatch client configuration and keep it private.</p>
   <div id="registrationResult" class="hint" role="status" aria-live="polite"></div>
  </section>
+ <section class="panel" id="adminAccountsPanel" hidden>
+  <h2 class="panel-heading">Administrator accounts</h2>
+  <p class="hint">Create separate Administrator or ReadOnly logins. ReadOnly accounts can view device status and audit history but cannot change settings.</p>
+  <div class="controls">
+   <div><label for="newAdminUsername">Username</label><input id="newAdminUsername" maxlength="64" autocomplete="off"></div>
+   <div><label for="newAdminPassword">Temporary password (12–256 characters)</label><input id="newAdminPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password"></div>
+   <div><label for="newAdminRole">Role</label><select id="newAdminRole"><option value="ReadOnly">ReadOnly</option><option value="Administrator">Administrator</option></select></div>
+   <button id="createAdminAccount">Create account</button>
+  </div>
+  <div id="adminAccountMessage" class="hint" role="status" aria-live="polite"></div>
+  <div id="adminAccountList" class="offline-list"></div>
+ </section>
  <section class="stats" aria-live="polite">
   <div class="stat"><span class="muted">Registered devices</span><strong id="total">—</strong></div>
   <div class="stat"><span class="muted">Online</span><strong id="online">—</strong></div>
