@@ -164,7 +164,7 @@ internal sealed class TrayStatusForm : Form
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _heartbeatTimer;
     private bool _checking;
-    private readonly ScreenShareService _screenShareService;
+    private ScreenShareService _screenShareService;
 
     public TrayStatusForm(Uri serverUri, string deviceToken, string configPath)
     {
@@ -234,6 +234,13 @@ internal sealed class TrayStatusForm : Form
             Program.SaveSettings(_configPath, setup.Settings);
             _serverUri = new Uri(setup.Settings.ServerUrl.TrimEnd('/') + "/");
             _deviceToken = setup.Settings.DeviceToken;
+
+            // Recreate the screen-sharing poller so it uses the newly saved
+            // server URL and device token after reconfiguration or token rotation.
+            _screenShareService.Dispose();
+            _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus);
+            _screenShareService.Start();
+
             SetStatus("Configuration saved — checking connection...", false);
             _ = SendHeartbeatAsync();
         }
