@@ -334,7 +334,7 @@ if (lanMode)
 {
     var discoveryHost = lanHostNames.FirstOrDefault(host =>
         !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
-        !IPAddress.TryParse(host, out _));
+        !System.Net.IPAddress.TryParse(host, out _));
     if (string.IsNullOrWhiteSpace(discoveryHost))
         throw new InvalidOperationException("LAN discovery requires a DNS host name in WorkWatch__LanHostNames.");
     var discovery = new WorkWatch.Server.Security.TvDiscoveryService(
