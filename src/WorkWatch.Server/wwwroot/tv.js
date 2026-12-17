@@ -19,8 +19,16 @@ async function api(url,options={}){
 async function signedOut(reason){
  if(refreshTimer)clearInterval(refreshTimer);
  refreshTimer=null;
- for(const id of sessions.keys())stopPolling(id);
- sessions.clear();csrf='';
+ for(const id of [...sessions.keys()])stopPolling(id);
+ for(const s of controlSessions.values())if(s.timer)clearInterval(s.timer);
+ for(const id of objectUrls.keys()){
+  const url=objectUrls.get(id);
+  if(url)URL.revokeObjectURL(url);
+ }
+ objectUrls.clear();
+ sessions.clear();
+ controlSessions.clear();
+ csrf='';
  content.hidden=true;loginPanel.hidden=false;
  document.getElementById('tvSignOut').hidden=true;
  sayLogin(reason||'Sign in to continue.');
@@ -48,8 +56,13 @@ document.getElementById('tvLoginButton').addEventListener('click',async()=>{
 });
 document.getElementById('tvPassword').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('tvLoginButton').click();});
 document.getElementById('tvSignOut').addEventListener('click',async()=>{
- for(const [deviceId,s] of sessions){try{await api('/api/screen-share/sessions/'+encodeURIComponent(s.id)+'/stop',{method:'POST'});}catch{}stopPolling(deviceId);}
+ for(const [deviceId,s] of [...sessions]){try{await api('/api/screen-share/sessions/'+encodeURIComponent(s.id)+'/stop',{method:'POST'});}catch{}stopPolling(deviceId);}
+ for(const s of controlSessions.values()){
+  if(s.timer)clearInterval(s.timer);
+  try{await api('/api/tv-control/sessions/'+encodeURIComponent(s.id)+'/stop',{method:'POST'});}catch{}
+ }
  sessions.clear();
+ controlSessions.clear();
  try{await api('/api/auth/logout',{method:'POST'});}catch{}
  await signedOut('You have signed out.');
 });
