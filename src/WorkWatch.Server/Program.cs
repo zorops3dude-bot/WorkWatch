@@ -328,6 +328,20 @@ if (setupSecret is not null)
 
 var app = builder.Build();
 
+// Discovery is disabled for the default loopback-only server. It advertises
+// only the HTTPS hostname; pairing and all data still use verified HTTPS.
+if (lanMode)
+{
+    var discoveryHost = lanHostNames.FirstOrDefault(host =>
+        !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
+        !IPAddress.TryParse(host, out _));
+    if (string.IsNullOrWhiteSpace(discoveryHost))
+        throw new InvalidOperationException("LAN discovery requires a DNS host name in WorkWatch__LanHostNames.");
+    var discovery = new WorkWatch.Server.Security.TvDiscoveryService(
+        discoveryHost, app.Services.GetRequiredService<ILogger<WorkWatch.Server.Security.TvDiscoveryService>>());
+    _ = Task.Run(() => discovery.RunAsync(app.Lifetime.ApplicationStopping));
+}
+
 // Reject unexpected Host headers to reduce DNS-rebinding risk. The service is
 // deliberately local-only and accepts only its documented loopback addresses.
 app.Use(async (context, next) =>
