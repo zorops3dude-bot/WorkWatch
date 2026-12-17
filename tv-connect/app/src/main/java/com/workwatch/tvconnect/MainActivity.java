@@ -922,20 +922,24 @@ public final class MainActivity extends Activity {
         activeControlToken = null;
         stopControlPolling();
         if (controlId != null && controlToken != null && pairedServer != null && pairedToken != null) {
-            HttpURLConnection connection = null;
-            try {
-                connection = (HttpURLConnection) new URL(pairedServer +
-                        "/api/tv-control/device/sessions/" + controlId + "/stop").openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(1200);
-                connection.setReadTimeout(1200);
-                connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
-                connection.setRequestProperty("X-WorkWatch-Control-Token", controlToken);
-                connection.getResponseCode();
-            } catch (Exception ignored) {
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
+            Thread revoke = new Thread(() -> {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(pairedServer +
+                            "/api/tv-control/device/sessions/" + controlId + "/stop").openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setConnectTimeout(1200);
+                    connection.setReadTimeout(1200);
+                    connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                    connection.setRequestProperty("X-WorkWatch-Control-Token", controlToken);
+                    connection.getResponseCode();
+                } catch (Exception ignored) {
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }, "WorkWatch-TV-Control-Revoke");
+            revoke.start();
+            try { revoke.join(1500); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
         }
         try { stopService(new Intent(this, TvScreenCaptureService.class)); } catch (Exception ignored) { }
         executor.shutdownNow();
