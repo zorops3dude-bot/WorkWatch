@@ -215,6 +215,17 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+
+    options.AddPolicy("tv-pair", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
 });
 
 // Keep the first milestone local-only. Configure a trusted HTTPS reverse proxy
@@ -285,6 +296,7 @@ await using (var connection = new SqliteConnection(connectionString))
 var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connectionString);
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
 var screenShareCoordinator = new WorkWatch.Server.Security.ScreenShareCoordinator();
+var tvPairingCoordinator = new WorkWatch.Server.Security.TvPairingCoordinator();
 await adminAccountStore.InitializeAsync();
 await adminSessionStore.InitializeAsync();
 await adminSessionStore.DeleteExpiredAsync();
@@ -382,7 +394,8 @@ app.Use(async (context, next) =>
     var isAdminApi = path.StartsWithSegments("/api/devices") ||
                      path.StartsWithSegments("/api/audit") ||
                      path.StartsWithSegments("/api/admin-users") ||
-                     path.StartsWithSegments("/api/screen-share/sessions");
+                     path.StartsWithSegments("/api/screen-share/sessions") ||
+                     path.StartsWithSegments("/api/tv-connect/pairing-codes");
     if (!isAdminApi)
     {
         await next();
@@ -405,7 +418,8 @@ app.Use(async (context, next) =>
     }
 
     context.Items["WorkWatch.AdminAccount"] = account;
-    if ((path.StartsWithSegments("/api/admin-users") || path.StartsWithSegments("/api/screen-share/sessions")) && account.Role != "Administrator")
+    if ((path.StartsWithSegments("/api/admin-users") || path.StartsWithSegments("/api/screen-share/sessions") ||
+         path.StartsWithSegments("/api/tv-connect/pairing-codes")) && account.Role != "Administrator")
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
@@ -618,6 +632,44 @@ app.MapDelete("/api/admin-users/{id}", async (string id, HttpRequest request) =>
     }
 }).RequireRateLimiting("admin");
 
+
+// TV Connect pairing: an administrator creates a short-lived code in the dashboard.
+app.MapPost("/api/tv-connect/pairing-codes", async (HttpRequest request) =>
+{
+    var pairing = tvPairingCoordinator.Create();
+    await RecordAuditAsync(connectionString, "tv_pairing_code_created", request);
+    return Results.Ok(new { code = pairing.Code, expiresUtc = pairing.ExpiresUtc });
+}).RequireRateLimiting("admin");
+
+// The TV companion redeems the one-time code. The returned device token is shown
+// only once and must be stored by the companion using Android Keystore-backed storage.
+app.MapPost("/api/tv-connect/pair", async (TvPairRequest input, HttpRequest request) =>
+{
+    if (input is null || string.IsNullOrWhiteSpace(input.DisplayName) ||
+        input.DisplayName.Trim().Length > 100 || !tvPairingCoordinator.TryConsume(input.PairingCode))
+        return Results.BadRequest(new { error = "The pairing code is invalid, expired, or already used." });
+
+    var displayName = input.DisplayName.Trim();
+    var id = Guid.NewGuid().ToString("N");
+    var deviceToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(deviceToken)));
+
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync(request.HttpContext.RequestAborted);
+    var insert = db.CreateCommand();
+    insert.CommandText = """
+        INSERT INTO Devices (Id, DisplayName, DeviceTokenHash, CreatedUtc, LastSeenUtc)
+        VALUES ($id, $name, $hash, $created, NULL);
+        """;
+    insert.Parameters.AddWithValue("$id", id);
+    insert.Parameters.AddWithValue("$name", displayName);
+    insert.Parameters.AddWithValue("$hash", tokenHash);
+    insert.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+    await insert.ExecuteNonQueryAsync(request.HttpContext.RequestAborted);
+
+    await RecordAuditAsync(connectionString, "tv_companion_paired", request, id);
+    return Results.Ok(new { id, displayName, deviceToken });
+}).RequireRateLimiting("tv-pair");
 
 app.MapPost("/api/screen-share/sessions", async (CreateScreenShareRequest input, HttpRequest request) =>
 {
@@ -1077,3 +1129,5 @@ record AdministratorLoginRequest(string Username, string Password);
 record CreateScreenShareRequest(string DeviceId);
 record ScreenShareDecisionRequest(bool Accept, string SessionToken);
 record CreateAdministratorRequest(string Username, string Password, string Role);
+
+record TvPairRequest(string PairingCode, string DisplayName);
