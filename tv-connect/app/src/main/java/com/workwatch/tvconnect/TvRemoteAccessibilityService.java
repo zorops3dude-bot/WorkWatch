@@ -37,6 +37,27 @@ public final class TvRemoteAccessibilityService extends AccessibilityService {
         return instance != null;
     }
 
+    /** Touchpad coordinates are normalized to the 0..1000 range by the PC viewer. */
+    public static boolean tapNormalized(int x, int y) {
+        TvRemoteAccessibilityService service = instance;
+        if (service == null) return false;
+        android.util.DisplayMetrics metrics = service.getResources().getDisplayMetrics();
+        return tap(Math.max(0, Math.min(1000, x)) * metrics.widthPixels / 1000f,
+                Math.max(0, Math.min(1000, y)) * metrics.heightPixels / 1000f);
+    }
+
+    public static boolean swipeNormalized(int x, int y, int endX, int endY, long durationMs) {
+        TvRemoteAccessibilityService service = instance;
+        if (service == null) return false;
+        android.util.DisplayMetrics metrics = service.getResources().getDisplayMetrics();
+        return swipe(
+                Math.max(0, Math.min(1000, x)) * metrics.widthPixels / 1000f,
+                Math.max(0, Math.min(1000, y)) * metrics.heightPixels / 1000f,
+                Math.max(0, Math.min(1000, endX)) * metrics.widthPixels / 1000f,
+                Math.max(0, Math.min(1000, endY)) * metrics.heightPixels / 1000f,
+                durationMs);
+    }
+
     /** Coordinates are display pixels; callers must clamp them to current display bounds. */
     public static boolean tap(float x, float y) {
         TvRemoteAccessibilityService service = instance;
