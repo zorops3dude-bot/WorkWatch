@@ -185,7 +185,7 @@ public final class MainActivity extends Activity {
         root.addView(stopControlButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
 
         addGap(root, 18);
-        root.addView(text("Device: " + Build.MODEL + "  ·  Android " + Build.VERSION.RELEASE," + Build.VERSION.RELEASE,
+        root.addView(text("Device: " + Build.MODEL + "  ·  Android " + Build.VERSION.RELEASE,
                 13, Color.rgb(130, 142, 170), false));
 
         addGap(root, 24);
