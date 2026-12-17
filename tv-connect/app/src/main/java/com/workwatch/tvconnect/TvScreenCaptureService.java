@@ -63,8 +63,9 @@ public final class TvScreenCaptureService extends Service {
         sessionToken = intent.getStringExtra(EXTRA_SESSION_TOKEN);
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
-        Notification notification = new Notification.Builder(this,
-                Build.VERSION.SDK_INT >= 26 ? CHANNEL : "")
+        Notification.Builder notificationBuilder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        Notification notification = notificationBuilder
                 .setContentTitle("WorkWatch screen sharing is active")
                 .setContentText("Your TV screen is being shared. Open WorkWatch TV Connect to stop.")
                 .setSmallIcon(android.R.drawable.presence_video_online)
@@ -96,12 +97,12 @@ public final class TvScreenCaptureService extends Service {
         imageThread.start();
         Handler handler = new Handler(imageThread.getLooper());
         reader.setOnImageAvailableListener(this::onImage, handler);
-        display = projection.createVirtualDisplay("WorkWatch TV screen",
-                width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.getSurface(), null, handler);
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() { stopSharing(); }
         }, handler);
+        display = projection.createVirtualDisplay("WorkWatch TV screen",
+                width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.getSurface(), null, handler);
     }
 
     private void onImage(ImageReader source) {
@@ -178,6 +179,24 @@ public final class TvScreenCaptureService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (!stopped.get() && server != null && sessionId != null) {
+            new Thread(() -> {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(server + "/api/screen-share/device/sessions/" +
+                            sessionId + "/stop").openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setConnectTimeout(3000);
+                    connection.setReadTimeout(3000);
+                    connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
+                    connection.setRequestProperty("X-WorkWatch-Screen-Token", sessionToken);
+                    connection.getResponseCode();
+                } catch (Exception ignored) {
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }, "WorkWatchStopShare").start();
+        }
         stopped.set(true);
         if (display != null) display.release();
         if (reader != null) reader.close();
