@@ -18,3 +18,12 @@
 #tvMessage{color:#cbd5e1;margin-top:12px}
 .tv-content-tools{margin-top:18px}
 @media(max-width:600px){.tv-main{padding:14px}.tv-grid{grid-template-columns:1fr}}
+
+.tv-control-panel{margin-top:16px;padding:14px;border:1px solid #51458c;border-radius:12px;background:#0b1020;display:flex;flex-direction:column;gap:10px}
+.tv-control-panel[hidden]{display:none}
+.tv-control-panel h3{margin:0;color:#e9e5ff;font-size:17px}
+.tv-control-hint{margin:0;color:#aeb8d0;font-size:13px;line-height:1.45}
+.tv-touchpad{height:190px;max-width:100%;border:2px dashed #7768c7;border-radius:12px;background:linear-gradient(135deg,#17152b,#101a2d);touch-action:none;cursor:crosshair;user-select:none}
+.tv-control-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.tv-control-panel input{width:100%;min-height:42px;background:#080b14;color:#eef2ff;border:1px solid #46516a;border-radius:8px;padding:8px 10px}
+.tv-control-panel button{min-height:42px}
