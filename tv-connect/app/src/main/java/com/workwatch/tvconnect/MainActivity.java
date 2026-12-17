@@ -290,7 +290,7 @@ public final class MainActivity extends Activity {
             File folder = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if (folder == null) throw new Exception("TV storage is unavailable.");
             if (!folder.exists() && !folder.mkdirs()) throw new Exception("Could not create the downloads folder.");
-            String safeName = new File(originalName.replace('\\\\', '/')).getName().replaceAll("[^A-Za-z0-9._ -]", "_");
+            String safeName = new File(originalName.replace('\\', '/')).getName().replaceAll("[^A-Za-z0-9._ -]", "_");
             if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) safeName = "received-file";
             outputFile = new File(folder, System.currentTimeMillis() + "_" + safeName);
             try (InputStream input = connection.getInputStream();
