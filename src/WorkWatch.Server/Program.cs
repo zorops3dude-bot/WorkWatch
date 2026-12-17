@@ -307,6 +307,7 @@ await using (var connection = new SqliteConnection(connectionString))
 var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connectionString);
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
 var screenShareCoordinator = new WorkWatch.Server.Security.ScreenShareCoordinator();
+var tvControlCoordinator = new WorkWatch.Server.Security.TvControlCoordinator();
 var tvPairingCoordinator = new WorkWatch.Server.Security.TvPairingCoordinator();
 var transferRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "tv-transfers");
 var tvTransferCoordinator = new WorkWatch.Server.Security.TvTransferCoordinator(transferRoot);
@@ -435,6 +436,7 @@ app.Use(async (context, next) =>
                      path.StartsWithSegments("/api/audit") ||
                      path.StartsWithSegments("/api/admin-users") ||
                      path.StartsWithSegments("/api/screen-share/sessions") ||
+                     path.StartsWithSegments("/api/tv-control/sessions") ||
                      path.StartsWithSegments("/api/tv-connect/pairing-codes") ||
                      path.StartsWithSegments("/api/tv-connect/transfers");
     if (!isAdminApi)
@@ -460,6 +462,7 @@ app.Use(async (context, next) =>
 
     context.Items["WorkWatch.AdminAccount"] = account;
     if ((path.StartsWithSegments("/api/admin-users") || path.StartsWithSegments("/api/screen-share/sessions") ||
+         path.StartsWithSegments("/api/tv-control/sessions") ||
          path.StartsWithSegments("/api/tv-connect/pairing-codes") ||
          path.StartsWithSegments("/api/tv-connect/transfers")) && account.Role != "Administrator")
     {
@@ -814,6 +817,97 @@ app.MapPost("/api/screen-share/sessions/{id}/stop", async (string id, HttpReques
     await RecordAuditAsync(connectionString, "screen_share_stopped_by_administrator", request, session.DeviceId);
     return Results.Ok(new { status = "stopped" });
 }).RequireRateLimiting("admin");
+
+// TV remote control: separate short-lived session, approved on the TV itself.
+// Commands are allow-listed and are never shell/ADB commands.
+app.MapPost("/api/tv-control/sessions", async (CreateTvControlRequest input, HttpRequest request) =>
+{
+    if (string.IsNullOrWhiteSpace(input.DeviceId) || input.DeviceId.Length > 128)
+        return Results.BadRequest(new { error = "A valid device ID is required." });
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync(request.HttpContext.RequestAborted);
+    var lookup = db.CreateCommand();
+    lookup.CommandText = "SELECT DisplayName FROM Devices WHERE Id = $id AND IsRevoked = 0;";
+    lookup.Parameters.AddWithValue("$id", input.DeviceId);
+    var deviceName = await lookup.ExecuteScalarAsync(request.HttpContext.RequestAborted) as string;
+    if (deviceName is null) return Results.NotFound(new { error = "Active paired TV was not found." });
+    var session = tvControlCoordinator.Create(input.DeviceId, deviceName);
+    if (session is null) return Results.Conflict(new { error = "A TV control request is already pending or active." });
+    await RecordAuditAsync(connectionString, "tv_control_requested", request, input.DeviceId);
+    return Results.Created($"/api/tv-control/sessions/{session.Id}", session);
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/tv-control/sessions/{id}", (string id) =>
+{
+    var session = tvControlCoordinator.Get(id);
+    return session is null ? (IResult)Results.NotFound() : Results.Ok(session);
+}).RequireRateLimiting("admin");
+
+app.MapPost("/api/tv-control/sessions/{id}/commands", (string id, TvControlCommandRequest input) =>
+{
+    if (!tvControlCoordinator.Enqueue(id, input.Action ?? "", input.X, input.Y,
+            input.EndX, input.EndY, input.DurationMs, input.Text, out var error))
+        return Results.Conflict(new { error });
+    return Results.Accepted($"/api/tv-control/sessions/{id}", new { status = "queued" });
+}).RequireRateLimiting("admin");
+
+app.MapPost("/api/tv-control/sessions/{id}/stop", async (string id, HttpRequest request) =>
+{
+    var session = tvControlCoordinator.Get(id);
+    if (session is null || !tvControlCoordinator.StopByAdministrator(id))
+        return Results.Conflict(new { error = "The TV control session is no longer active." });
+    await RecordAuditAsync(connectionString, "tv_control_stopped_by_administrator", request, session.DeviceId);
+    return Results.Ok(new { status = "stopped" });
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/tv-control/device/pending", async (HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null) return Results.Unauthorized();
+    var pending = tvControlCoordinator.GetPending(deviceId);
+    return pending is null ? (IResult)Results.NoContent() : Results.Ok(pending);
+}).RequireRateLimiting("device");
+
+app.MapPost("/api/tv-control/device/sessions/{id}/decision", async
+    (string id, TvControlDecisionRequest input, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null) return Results.Unauthorized();
+    if (!tvControlCoordinator.Decide(id, deviceId, input.SessionToken, input.Accept))
+        return Results.Conflict(new { error = "The TV control request expired or is no longer pending." });
+    await RecordAuditAsync(connectionString,
+        input.Accept ? "tv_control_approved_on_tv" : "tv_control_declined_on_tv", request, deviceId);
+    return Results.Ok(new { status = input.Accept ? "active" : "declined" });
+}).RequireRateLimiting("device");
+
+app.MapGet("/api/tv-control/device/sessions/{id}/commands", async (string id, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null) return Results.Unauthorized();
+    var token = request.Headers["X-WorkWatch-Control-Token"].ToString();
+    var commands = tvControlCoordinator.GetCommands(id, deviceId, token);
+    return commands is null ? (IResult)Results.Conflict() : Results.Ok(commands);
+}).RequireRateLimiting("device");
+
+app.MapPost("/api/tv-control/device/sessions/{id}/commands/{commandId}/complete", async
+    (string id, string commandId, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null) return Results.Unauthorized();
+    var token = request.Headers["X-WorkWatch-Control-Token"].ToString();
+    return tvControlCoordinator.Acknowledge(id, deviceId, token, commandId)
+        ? Results.NoContent() : Results.Conflict();
+}).RequireRateLimiting("device");
+
+app.MapPost("/api/tv-control/device/sessions/{id}/stop", async (string id, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null) return Results.Unauthorized();
+    var token = request.Headers["X-WorkWatch-Control-Token"].ToString();
+    if (!tvControlCoordinator.StopByDevice(id, deviceId, token)) return Results.Conflict();
+    await RecordAuditAsync(connectionString, "tv_control_stopped_on_tv", request, deviceId);
+    return Results.Ok(new { status = "stopped" });
+}).RequireRateLimiting("device");
 
 // Device endpoints use the registered device token, not administrator cookies.
 app.MapGet("/api/screen-share/device/pending", async (HttpRequest request) =>
@@ -1237,6 +1331,9 @@ record RevokedDevice(
 record SetupAdministratorRequest(string SetupSecret, string Username, string Password);
 record AdministratorLoginRequest(string Username, string Password);
 record CreateScreenShareRequest(string DeviceId);
+record CreateTvControlRequest(string DeviceId);
+record TvControlDecisionRequest(bool Accept, string SessionToken);
+record TvControlCommandRequest(string Action, int X, int Y, int EndX, int EndY, int DurationMs, string? Text);
 record ScreenShareDecisionRequest(bool Accept, string SessionToken);
 record CreateAdministratorRequest(string Username, string Password, string Role);
 
