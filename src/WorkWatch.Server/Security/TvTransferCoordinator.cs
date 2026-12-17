@@ -11,6 +11,8 @@ namespace WorkWatch.Server.Security;
 public sealed class TvTransferCoordinator
 {
     public const long MaximumFileBytes = 100L * 1024 * 1024;
+    private const int MaximumPendingPerDevice = 10;
+    private static readonly TimeSpan TransferLifetime = TimeSpan.FromHours(24);
     private readonly string _root;
     private readonly ConcurrentDictionary<string, Transfer> _transfers = new();
 
@@ -26,6 +28,10 @@ public sealed class TvTransferCoordinator
             throw new ArgumentException("A valid device is required.");
         if (file.Length <= 0 || file.Length > MaximumFileBytes)
             throw new ArgumentException("Files must be between 1 byte and 100 MB.");
+
+        CleanupExpired();
+        if (_transfers.Values.Count(item => item.Info.DeviceId == deviceId) >= MaximumPendingPerDevice)
+            throw new ArgumentException("This TV already has 10 pending files. Open WorkWatch TV Connect to receive them first.");
 
         var id = Guid.NewGuid().ToString("N");
         var storedName = id + ".bin";
@@ -54,12 +60,15 @@ public sealed class TvTransferCoordinator
         }
     }
 
-    public IReadOnlyList<TransferInfo> GetPending(string deviceId) =>
-        _transfers.Values
+    public IReadOnlyList<TransferInfo> GetPending(string deviceId)
+    {
+        CleanupExpired();
+        return _transfers.Values
             .Where(item => item.Info.DeviceId == deviceId)
             .Select(item => item.Info)
             .OrderBy(item => item.CreatedUtc)
             .ToArray();
+    }
 
     public (TransferInfo Info, Stream Content)? OpenRead(string deviceId, string transferId)
     {
@@ -88,6 +97,18 @@ public sealed class TvTransferCoordinator
             return false;
         try { File.Delete(transfer.Path); } catch { }
         return true;
+    }
+
+    private void CleanupExpired()
+    {
+        var cutoff = DateTimeOffset.UtcNow - TransferLifetime;
+        foreach (var pair in _transfers.ToArray())
+        {
+            if (pair.Value.Info.CreatedUtc < cutoff && _transfers.TryRemove(pair.Key, out var expired))
+            {
+                try { File.Delete(expired.Path); } catch { }
+            }
+        }
     }
 
     private sealed record Transfer(TransferInfo Info, string Path);
