@@ -101,4 +101,30 @@ public sealed class TvControlCoordinatorTests
         Assert.True(coordinator.Decide(first.Id, "tv-1", request.SessionToken, false));
         Assert.NotNull(coordinator.Create("tv-1", "Ematic TV"));
     }
+
+    [Fact]
+    public void CommandQueueIsBounded()
+    {
+        var coordinator = new TvControlCoordinator();
+        var created = coordinator.Create("tv-1", "Ematic TV")!;
+        var request = coordinator.GetPending("tv-1")!;
+        Assert.True(coordinator.Decide(created.Id, "tv-1", request.SessionToken, true));
+
+        for (var i = 0; i < 30; i++)
+            Assert.True(coordinator.Enqueue(created.Id, "home", 0, 0, 0, 0, 0, null, out _));
+
+        Assert.False(coordinator.Enqueue(created.Id, "home", 0, 0, 0, 0, 0, null, out var error));
+        Assert.Contains("queue is full", error);
+        Assert.Equal(30, coordinator.GetCommands(created.Id, "tv-1", request.SessionToken)!.Count);
+    }
+
+    [Fact]
+    public void AdministratorCanStopPendingOrActiveSession()
+    {
+        var coordinator = new TvControlCoordinator();
+        var created = coordinator.Create("tv-1", "Ematic TV")!;
+        Assert.True(coordinator.StopByAdministrator(created.Id));
+        Assert.Equal("Stopped", coordinator.Get(created.Id)!.Status);
+        Assert.False(coordinator.StopByAdministrator(created.Id));
+    }
 }
