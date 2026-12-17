@@ -29,6 +29,8 @@ import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -41,6 +43,9 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "ww_tv_secure";
     private static final String KEY_ALIAS = "workwatch_tv_token_key";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private ScheduledExecutorService heartbeatExecutor;
+    private volatile String pairedServer;
+    private volatile String pairedToken;
     private EditText serverInput;
     private EditText codeInput;
     private TextView status;
@@ -120,11 +125,16 @@ public final class MainActivity extends Activity {
                 13, Color.rgb(130, 142, 170), false));
 
         setContentView(root);
-        if (loadToken() != null) {
-            status.setText("A WorkWatch pairing token is stored securely on this TV. Connection heartbeat will be added in the next stage.");
+        String savedToken = loadToken();
+        String savedServer = getSharedPreferences(PREFS, MODE_PRIVATE).getString("server_url", null);
+        if (savedToken != null && savedServer != null) {
+            pairedToken = savedToken;
+            pairedServer = savedServer;
+            status.setText("Paired. Connecting to WorkWatch…");
             codeInput.setEnabled(false);
             pairButton.setEnabled(false);
-            pairButton.setText("Already paired");
+            pairButton.setText("Paired");
+            startHeartbeat();
         }
     }
 
@@ -184,11 +194,15 @@ public final class MainActivity extends Activity {
                 JSONObject result = new JSONObject(responseText.toString());
                 String token = result.getString("deviceToken");
                 saveToken(token);
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("server_url", base.replaceAll("/+$", "")).apply();
+                pairedToken = token;
+                pairedServer = base.replaceAll("/+$", "");
                 runOnUiThread(() -> {
-                    status.setText("Paired successfully with WorkWatch. The device token is encrypted using Android Keystore.");
+                    status.setText("Paired. Checking the connection to WorkWatch…");
                     codeInput.setEnabled(false);
                     pairButton.setText("Paired");
                 });
+                startHeartbeat();
             } catch (javax.net.ssl.SSLException ex) {
                 runOnUiThread(() -> status.setText("Secure connection failed. Check that the TV trusts the WorkWatch HTTPS certificate and that the PC address is correct."));
             } catch (Exception ex) {
@@ -201,6 +215,32 @@ public final class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    // Heartbeats run only while this companion app is open on the TV.
+    private void startHeartbeat() {
+        if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
+        heartbeatExecutor = Executors.newSingleThreadScheduledExecutor();
+        heartbeatExecutor.scheduleAtFixedRate(this::sendHeartbeat, 0, 20, TimeUnit.SECONDS);
+    }
+
+    private void sendHeartbeat() {
+        if (pairedServer == null || pairedToken == null) return;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(pairedServer + "/api/heartbeat").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(6000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+            runOnUiThread(() -> status.setText("Connected to WorkWatch · TV is online"));
+        } catch (Exception ex) {
+            runOnUiThread(() -> status.setText("Paired, but WorkWatch is unreachable. Check the PC and trusted network."));
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private void saveToken(String token) throws Exception {
@@ -245,6 +285,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         executor.shutdownNow();
+        if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         super.onDestroy();
     }
 }
