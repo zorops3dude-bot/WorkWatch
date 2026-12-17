@@ -77,6 +77,13 @@ public final class MainActivity extends Activity {
     private volatile String pendingScreenSessionId;
     private volatile String pendingScreenToken;
     private boolean screenPromptVisible;
+    private volatile String pendingControlSessionId;
+    private volatile String pendingControlToken;
+    private volatile String activeControlSessionId;
+    private volatile String activeControlToken;
+    private boolean controlPromptVisible;
+    private ScheduledExecutorService controlPollExecutor;
+    private Button stopControlButton;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -159,7 +166,26 @@ public final class MainActivity extends Activity {
         root.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addGap(root, 18);
-        root.addView(text("Device: " + Build.MODEL + "  ·  Android " + Build.VERSION.RELEASE,
+        root.addView(text("Remote control permission", 19, Color.WHITE, true));
+        controlStatus = text("Checking Android accessibility permission…", 14, Color.rgb(164, 175, 205), false);
+        root.addView(controlStatus, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button accessibilityButton = new Button(this);
+        accessibilityButton.setText("Open Android accessibility settings");
+        accessibilityButton.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Enable WorkWatch remote control")
+                .setMessage("Only enable this service if you want this paired WorkWatch PC to control the TV during a session you approve on the TV. WorkWatch does not collect accessibility event contents.")
+                .setPositiveButton("Open settings", (dialog, which) ->
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Cancel", null).show());
+        root.addView(accessibilityButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+        stopControlButton = new Button(this);
+        stopControlButton.setText("Stop remote control");
+        stopControlButton.setVisibility(View.GONE);
+        stopControlButton.setOnClickListener(v -> stopTvControl());
+        root.addView(stopControlButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+
+        addGap(root, 18);
+        root.addView(text("Device: " + Build.MODEL + "  ·  Android " + Build.VERSION.RELEASE," + Build.VERSION.RELEASE,
                 13, Color.rgb(130, 142, 170), false));
 
         addGap(root, 24);
@@ -332,8 +358,9 @@ public final class MainActivity extends Activity {
     private void refreshControlPermissionStatus() {
         if (controlStatus == null) return;
         boolean enabled = TvRemoteAccessibilityService.isConnected() || isAccessibilityServiceEnabled();
+        if (activeControlSessionId != null) return;
         controlStatus.setText(enabled
-                ? "Enabled · Remote actions will still require approval for each session"
+                ? "Enabled · TV approval is required for every remote-control session"
                 : "Not enabled · No remote control is possible");
     }
 
@@ -344,10 +371,234 @@ public final class MainActivity extends Activity {
                 .anyMatch(item -> item.equalsIgnoreCase(expected));
     }
 
+    private void pollTvControlRequest() {
+        if (pairedServer == null || pairedToken == null || controlPromptVisible || activeControlSessionId != null) return;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(pairedServer + "/api/tv-control/device/pending").openConnection();
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(4000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            int code = connection.getResponseCode();
+            if (code == 204) { pendingControlSessionId = null; pendingControlToken = null; return; }
+            if (code < 200 || code >= 300) return;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONObject request = new JSONObject(body.toString());
+            String id = request.getString("sessionId");
+            String token = request.getString("sessionToken");
+            if (id.equals(pendingControlSessionId)) return;
+            pendingControlSessionId = id;
+            pendingControlToken = token;
+            runOnUiThread(() -> showTvControlPrompt(id, token));
+        } catch (Exception ignored) {
+            // Retry on the next companion polling cycle.
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void showTvControlPrompt(String id, String token) {
+        if (isFinishing() || controlPromptVisible) return;
+        controlPromptVisible = true;
+        if (!isAccessibilityServiceEnabled()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Remote control permission needed")
+                    .setMessage("WorkWatch is requesting control of this TV, but Android Accessibility permission is not enabled. Enable it first, then the request can be approved.")
+                    .setCancelable(false)
+                    .setPositiveButton("Open settings", (dialog, which) -> {
+                        controlPromptVisible = false;
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    })
+                    .setNegativeButton("Decline", (dialog, which) -> {
+                        controlPromptVisible = false;
+                        submitTvControlDecision(id, token, false);
+                    }).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("WorkWatch remote-control request")
+                .setMessage("An administrator wants to control this TV using a touchpad, Back, Home and text entry. Allow only if you recognise and trust this WorkWatch PC. You can stop the session here at any time.")
+                .setCancelable(false)
+                .setPositiveButton("Allow control", (dialog, which) -> {
+                    controlPromptVisible = false;
+                    submitTvControlDecision(id, token, true);
+                })
+                .setNegativeButton("Decline", (dialog, which) -> {
+                    controlPromptVisible = false;
+                    submitTvControlDecision(id, token, false);
+                }).show();
+    }
+
+    private void submitTvControlDecision(String id, String token, boolean accept) {
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("sessionToken", token);
+                body.put("accept", accept);
+                connection = (HttpURLConnection) new URL(pairedServer +
+                        "/api/tv-control/device/sessions/" + id + "/decision").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream output = connection.getOutputStream()) { output.write(payload); }
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new Exception("The TV control request expired.");
+                if (accept) {
+                    activeControlSessionId = id;
+                    activeControlToken = token;
+                    runOnUiThread(() -> {
+                        controlStatus.setText("ACTIVE · This TV is allowing remote control. Stop it here at any time.");
+                        stopControlButton.setVisibility(View.VISIBLE);
+                    });
+                    startControlPolling();
+                } else {
+                    pendingControlSessionId = null;
+                    pendingControlToken = null;
+                    runOnUiThread(() -> controlStatus.setText("Remote-control request declined."));
+                }
+            } catch (Exception ex) {
+                runOnUiThread(() -> controlStatus.setText(ex.getMessage() == null ? "Could not approve remote control." : ex.getMessage()));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void startControlPolling() {
+        stopControlPolling();
+        controlPollExecutor = Executors.newSingleThreadScheduledExecutor();
+        controlPollExecutor.scheduleWithFixedDelay(this::pollTvControlCommands, 0, 600, TimeUnit.MILLISECONDS);
+    }
+
+    private void pollTvControlCommands() {
+        String id = activeControlSessionId;
+        String token = activeControlToken;
+        if (id == null || token == null || pairedServer == null || pairedToken == null) return;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(pairedServer +
+                    "/api/tv-control/device/sessions/" + id + "/commands").openConnection();
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            connection.setRequestProperty("X-WorkWatch-Control-Token", token);
+            int code = connection.getResponseCode();
+            if (code == 409 || code == 401 || code == 404) {
+                runOnUiThread(() -> finishLocalControl("Remote-control session ended."));
+                return;
+            }
+            if (code < 200 || code >= 300) return;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONArray commands = new JSONArray(body.toString());
+            for (int i = 0; i < commands.length(); i++) {
+                JSONObject command = commands.getJSONObject(i);
+                String commandId = command.getString("id");
+                String action = command.getString("action");
+                switch (action) {
+                    case "tap":
+                        TvRemoteAccessibilityService.tapNormalized(command.optInt("x"), command.optInt("y"));
+                        break;
+                    case "swipe":
+                        TvRemoteAccessibilityService.swipeNormalized(command.optInt("x"), command.optInt("y"),
+                                command.optInt("endX"), command.optInt("endY"), command.optLong("durationMs", 350));
+                        break;
+                    case "back":
+                        TvRemoteAccessibilityService.back();
+                        break;
+                    case "home":
+                        TvRemoteAccessibilityService.home();
+                        break;
+                    case "text":
+                        TvRemoteAccessibilityService.setFocusedText(command.optString("text", ""));
+                        break;
+                    default:
+                        break;
+                }
+                acknowledgeTvCommand(id, token, commandId);
+            }
+        } catch (Exception ignored) {
+            // Temporary network errors are retried; commands expire server-side after 15 seconds.
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void acknowledgeTvCommand(String sessionId, String token, String commandId) {
+        HttpURLConnection ack = null;
+        try {
+            ack = (HttpURLConnection) new URL(pairedServer + "/api/tv-control/device/sessions/" +
+                    sessionId + "/commands/" + commandId + "/complete").openConnection();
+            ack.setRequestMethod("POST");
+            ack.setConnectTimeout(2500);
+            ack.setReadTimeout(2500);
+            ack.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            ack.setRequestProperty("X-WorkWatch-Control-Token", token);
+            ack.getResponseCode();
+        } catch (Exception ignored) {
+        } finally {
+            if (ack != null) ack.disconnect();
+        }
+    }
+
+    private void stopControlPolling() {
+        if (controlPollExecutor != null) {
+            controlPollExecutor.shutdownNow();
+            controlPollExecutor = null;
+        }
+    }
+
+    private void finishLocalControl(String message) {
+        stopControlPolling();
+        activeControlSessionId = null;
+        activeControlToken = null;
+        pendingControlSessionId = null;
+        pendingControlToken = null;
+        stopControlButton.setVisibility(View.GONE);
+        controlStatus.setText(message);
+    }
+
+    private void stopTvControl() {
+        String id = activeControlSessionId;
+        String token = activeControlToken;
+        if (id == null || token == null) return;
+        stopControlPolling();
+        activeControlSessionId = null;
+        activeControlToken = null;
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(pairedServer +
+                        "/api/tv-control/device/sessions/" + id + "/stop").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(4000);
+                connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                connection.setRequestProperty("X-WorkWatch-Control-Token", token);
+                connection.getResponseCode();
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+        finishLocalControl("Remote control stopped on this TV.");
+    }
+
     private void startHeartbeat() {
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         heartbeatExecutor = Executors.newSingleThreadScheduledExecutor();
-        heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); pollScreenShareRequest(); }, 0, 20, TimeUnit.SECONDS);
+        heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); pollScreenShareRequest(); pollTvControlRequest(); }, 0, 20, TimeUnit.SECONDS);
     }
 
     // A TV owner must approve the request, then approve Android's own capture dialog.
@@ -640,6 +891,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         try { stopService(new Intent(this, TvScreenCaptureService.class)); } catch (Exception ignored) { }
+        stopControlPolling();
         executor.shutdownNow();
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         super.onDestroy();
