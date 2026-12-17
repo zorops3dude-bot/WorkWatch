@@ -169,6 +169,25 @@ async function signOut(automatic=false){
  }catch{}
  await showSignedOut(automatic?'Dashboard automatically locked after 15 minutes of inactivity.':'You have signed out.');
 }
+document.getElementById('sendTvFile').addEventListener('click',async()=>{
+ const target=document.getElementById('tvTransferTarget').value;
+ const file=document.getElementById('tvTransferFile').files[0];
+ const status=document.getElementById('tvTransferStatus');
+ const button=document.getElementById('sendTvFile');
+ if(!target){status.textContent='Pair a TV first.';return;}
+ if(!file){status.textContent='Choose a file first.';return;}
+ if(file.size<=0||file.size>100*1024*1024){status.textContent='Choose a file between 1 byte and 100 MB.';return;}
+ const form=new FormData();form.append('file',file,file.name);
+ button.disabled=true;status.textContent='Uploading '+file.name+'…';
+ try{
+  const response=await adminFetch('/api/tv-connect/transfers/'+encodeURIComponent(target),{method:'POST',body:form});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Upload failed ('+response.status+').');
+  status.textContent='Queued '+data.fileName+' ('+Math.ceil(data.sizeBytes/1024)+' KB) for the TV. The TV receiver is still being developed.';
+  document.getElementById('tvTransferFile').value='';
+ }catch(error){status.textContent=error.message;}
+ finally{button.disabled=false;}
+});
 document.getElementById('createTvPairingCode').addEventListener('click',async()=>{
  const output=document.getElementById('tvPairingResult');
  const button=document.getElementById('createTvPairingCode');
@@ -391,7 +410,17 @@ async function loadDevices(){
    previousOnline.set(device.id,!!device.online);
   });
   for(const [id,until] of recentlyDisconnectedUntil){if(until<=now)recentlyDisconnectedUntil.delete(id);}
-  const online=devices.filter(d=>d.online),offline=devices.filter(d=>!d.online);
+  const tvSelect=document.getElementById('tvTransferTarget');
+   const previousTv=tvSelect.value;
+   tvSelect.replaceChildren();
+   const tvDevices=devices.filter(d=>/tv|ematic|agt419/i.test(d.displayName||''));
+   if(!tvDevices.length){
+    const option=document.createElement('option');option.value='';option.textContent='No paired TV found';tvSelect.append(option);
+   }else{
+    tvDevices.forEach(device=>{const option=document.createElement('option');option.value=device.id;option.textContent=device.displayName+(device.online?' · Online':' · Offline');tvSelect.append(option);});
+    if(tvDevices.some(d=>d.id===previousTv))tvSelect.value=previousTv;
+   }
+   const online=devices.filter(d=>d.online),offline=devices.filter(d=>!d.online);
   document.getElementById('total').textContent=devices.length;
   document.getElementById('online').textContent=online.length;
   document.getElementById('offline').textContent=offline.length;
