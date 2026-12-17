@@ -73,6 +73,7 @@ public final class MainActivity extends Activity {
     private LinearLayout discoveryResults;
     private LinearLayout receivedFiles;
     private final Set<String> downloadedTransferIds = new HashSet<>();
+    private final Set<String> processedControlCommandIds = new HashSet<>();
     private static final int SCREEN_CAPTURE_REQUEST = 4201;
     private volatile String pendingScreenSessionId;
     private volatile String pendingScreenToken;
@@ -475,6 +476,7 @@ public final class MainActivity extends Activity {
 
     private void startControlPolling() {
         stopControlPolling();
+        processedControlCommandIds.clear();
         controlPollExecutor = Executors.newSingleThreadScheduledExecutor();
         controlPollExecutor.scheduleWithFixedDelay(this::pollTvControlCommands, 0, 600, TimeUnit.MILLISECONDS);
     }
@@ -505,6 +507,12 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < commands.length(); i++) {
                 JSONObject command = commands.getJSONObject(i);
                 String commandId = command.getString("id");
+                // The server retains a command until its acknowledgement arrives. Remember
+                // executed IDs so a lost acknowledgement never repeats a tap or key action.
+                if (!processedControlCommandIds.add(commandId)) {
+                    acknowledgeTvCommand(id, token, commandId);
+                    continue;
+                }
                 String action = command.getString("action");
                 switch (action) {
                     case "tap":
@@ -563,6 +571,7 @@ public final class MainActivity extends Activity {
         stopControlPolling();
         activeControlSessionId = null;
         activeControlToken = null;
+        processedControlCommandIds.clear();
         pendingControlSessionId = null;
         pendingControlToken = null;
         stopControlButton.setVisibility(View.GONE);
