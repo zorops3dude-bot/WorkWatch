@@ -913,8 +913,31 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        try { stopService(new Intent(this, TvScreenCaptureService.class)); } catch (Exception ignored) { }
+        // Revoke any active remote-control session before the Activity's
+        // executors are shut down. Use a bounded best-effort request so closing
+        // the companion does not leave the PC viewer showing a live session.
+        String controlId = activeControlSessionId;
+        String controlToken = activeControlToken;
+        activeControlSessionId = null;
+        activeControlToken = null;
         stopControlPolling();
+        if (controlId != null && controlToken != null && pairedServer != null && pairedToken != null) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(pairedServer +
+                        "/api/tv-control/device/sessions/" + controlId + "/stop").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(1200);
+                connection.setReadTimeout(1200);
+                connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                connection.setRequestProperty("X-WorkWatch-Control-Token", controlToken);
+                connection.getResponseCode();
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        try { stopService(new Intent(this, TvScreenCaptureService.class)); } catch (Exception ignored) { }
         executor.shutdownNow();
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         super.onDestroy();
