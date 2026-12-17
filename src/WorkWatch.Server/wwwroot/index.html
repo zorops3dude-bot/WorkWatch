@@ -38,6 +38,15 @@
   <p class="hint">Create a one-time code for the WorkWatch TV companion. It expires after five minutes and can only be used once. TV pairing requires the optional trusted HTTPS LAN setup; the default server remains local-PC only.</p>
   <button id="createTvPairingCode" type="button">Generate TV pairing code</button>
   <div id="tvPairingResult" class="hint" role="status" aria-live="polite"></div>
+  <hr class="panel-divider">
+  <h3>Send a file to a paired TV</h3>
+  <div class="controls">
+   <div><label for="tvTransferTarget">Paired TV</label><select id="tvTransferTarget"><option value="">No paired TV found</option></select></div>
+   <div><label for="tvTransferFile">File (maximum 100 MB)</label><input id="tvTransferFile" type="file"></div>
+   <button id="sendTvFile" type="button">Send file</button>
+  </div>
+  <p class="hint">The file is queued for the selected TV. The TV receiver and on-screen save/install approval are still being developed. APKs will never be installed silently.</p>
+  <div id="tvTransferStatus" class="hint" role="status" aria-live="polite"></div>
  </section>
  <section class="panel">
   <div id="message" role="status">Loading devices…</div>
