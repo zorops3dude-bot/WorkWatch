@@ -115,7 +115,7 @@ public sealed class TvControlCoordinator
             if (s.Commands.Count >= 30) { error = "The TV command queue is full. Try again."; return false; }
             if (action is not ("tap" or "swipe" or "back" or "home" or "text"))
             { error = "Unsupported TV control action."; return false; }
-            if (action is "tap" or "swipe" &&
+            if ((action is "tap" or "swipe") &&
                 (x is < 0 or > 1000 || y is < 0 or > 1000 ||
                  endX is < 0 or > 1000 || endY is < 0 or > 1000))
             { error = "Touch coordinates must be between 0 and 1000."; return false; }
