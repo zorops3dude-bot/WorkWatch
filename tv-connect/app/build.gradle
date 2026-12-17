@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.workwatch.tvconnect'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.workwatch.tvconnect'
+        minSdk 23
+        targetSdk 29
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
