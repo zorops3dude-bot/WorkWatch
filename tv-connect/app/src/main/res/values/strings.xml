@@ -1,0 +1,3 @@
+<resources>
+    <string name="tv_control_accessibility_description">Allows WorkWatch TV Connect to perform taps, swipes, Back, Home and text entry only during an explicitly approved remote-control session.</string>
+</resources>
