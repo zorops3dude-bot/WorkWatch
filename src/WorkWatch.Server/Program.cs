@@ -333,8 +333,10 @@ var app = builder.Build();
 if (lanMode)
 {
     var discoveryHost = lanHostNames.FirstOrDefault(host =>
-        !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
-        !System.Net.IPAddress.TryParse(host, out _));
+        System.Net.IPAddress.TryParse(host, out var address) && !System.Net.IPAddress.IsLoopback(address))
+        ?? lanHostNames.FirstOrDefault(host =>
+            !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
+            !host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase));
     if (string.IsNullOrWhiteSpace(discoveryHost))
         throw new InvalidOperationException("LAN discovery requires a DNS host name in WorkWatch__LanHostNames.");
     var discovery = new WorkWatch.Server.Security.TvDiscoveryService(
