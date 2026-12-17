@@ -15,7 +15,6 @@ This is the Android TV companion module in the WorkWatch repository. The initial
 
 ## Not implemented yet
 
-- Live TV screen viewing.
 - PC mouse/keyboard control of the TV.
 - Background heartbeats when the companion app is closed.
 - Physical-device compatibility testing on the AGT419.
