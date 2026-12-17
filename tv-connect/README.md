@@ -15,7 +15,7 @@ This is the Android TV companion module in the WorkWatch repository. The initial
 
 ## Not implemented yet
 
-- PC mouse/keyboard control of the TV.
+- Authenticated PC-to-TV control sessions and the PC touchpad/navigation interface. The Android accessibility bridge and explicit permission screen are now present, but no remote commands are sent yet.
 - Background heartbeats when the companion app is closed.
 - Physical-device compatibility testing on the AGT419.
 
@@ -42,7 +42,7 @@ When the WorkWatch PC is started using the explicit HTTPS LAN launcher, it liste
 
 Discovery returns only the server's HTTPS URL and display name. It does not provide authentication or bypass certificate checks. Pairing, heartbeats, and file transfers continue over HTTPS using the Android platform trust store. Discovery is disabled for the default loopback-only server and for LAN configurations without a non-loopback host name. The LAN launcher adds a UDP 5081 firewall rule limited to the local subnet on Domain/Private profiles.
 
-## File transfer
+## TV control permission foundation\n\nThe companion app now includes an Android AccessibilityService declaration and an explicit button that opens Android Accessibility settings. The TV owner must enable it manually. The service contains local helpers for tap, swipe, Back, Home, and text entry into a focused editable field. It does not collect accessibility events or transmit commands. There is not yet a server-side control session, command queue, or PC touchpad UI, so enabling the permission alone does not make remote control available.\n\nA real mouse pointer is not guaranteed by Android TV. The intended first control interface is a touchpad plus Back/Home and text entry, with each control session explicitly approved on the TV and revocable.\n\n## File transfer
 
 An Administrator selects a paired TV in the PC dashboard, chooses a file, and sends it to the TV. The companion polls for queued transfers while open, downloads each file, and acknowledges it. The server deletes the file after acknowledgement or expiry. Acknowledgement currently happens after download; if opening the file fails afterward, send it again from the PC.
 
