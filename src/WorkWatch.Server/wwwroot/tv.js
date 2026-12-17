@@ -179,6 +179,24 @@ async function loadDevices(){
  try{
   const r=await api('/api/devices');if(!r.ok)throw new Error('Device list unavailable ('+r.status+').');
   const devices=await r.json();
+  // A device that misses heartbeats must not leave a stale live-view or
+  // remote-control panel active in the administrator's browser.
+  for(const d of devices){
+   if(d.online)continue;
+   const view=sessions.get(d.id);
+   if(view){
+    if(view.timer)clearInterval(view.timer);
+    sessions.delete(d.id);
+    stopPolling(d.id);
+    void api('/api/screen-share/sessions/'+encodeURIComponent(view.id)+'/stop',{method:'POST'}).catch(()=>{});
+   }
+   const control=controlSessions.get(d.id);
+   if(control){
+    if(control.timer)clearInterval(control.timer);
+    controlSessions.delete(d.id);
+    void api('/api/tv-control/sessions/'+encodeURIComponent(control.id)+'/stop',{method:'POST'}).catch(()=>{});
+   }
+  }
   for(const s of sessions.values()){if(s.timer)clearInterval(s.timer);s.timer=null;}
   for(const s of controlSessions.values()){if(s.timer)clearInterval(s.timer);s.timer=null;}
   grid.replaceChildren();
