@@ -33,6 +33,12 @@
 </section>
 <div id="dashboardContent" hidden>
  <section class="panel"><h2 class="panel-heading">Company TV</h2><p class="hint">Open the dedicated large-screen viewer on the company Android TV box. Sign in there with an Administrator account.</p><a href="/tv.html" target="_blank" rel="noopener">Open WorkWatch TV Viewer</a></section>
+ <section class="panel" id="tvConnectPanel" hidden>
+  <h2 class="panel-heading">TV Connect · Pair a TV</h2>
+  <p class="hint">Create a one-time code for the WorkWatch TV companion. It expires after five minutes and can only be used once. TV pairing requires the optional trusted HTTPS LAN setup; the default server remains local-PC only.</p>
+  <button id="createTvPairingCode" type="button">Generate TV pairing code</button>
+  <div id="tvPairingResult" class="hint" role="status" aria-live="polite"></div>
+ </section>
  <section class="panel">
   <div id="message" role="status">Loading devices…</div>
   <hr class="panel-divider">
