@@ -15,7 +15,10 @@ This is the Android TV companion module in the WorkWatch repository. The initial
 
 ## Not implemented yet
 
-- Automatic discovery of the WorkWatch server.
+- Live TV screen viewing.
+- PC mouse/keyboard control of the TV.
+- Background heartbeats when the companion app is closed.
+- Physical-device compatibility testing on the AGT419.
 - Live TV screen viewing.
 - PC mouse/keyboard control of the TV.
 - Background heartbeats when the companion app is closed.
@@ -37,6 +40,12 @@ The build uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35, 
 4. The companion encrypts the token with Android Keystore and sends authenticated heartbeats while it remains open.
 
 The default WorkWatch server binds to loopback only. The TV cannot connect until an Administrator deliberately enables the documented trusted HTTPS LAN mode and the TV trusts the configured certificate. Do not use plain HTTP, router port forwarding, or an internet-facing listener as a workaround.
+
+## Automatic server discovery
+
+When the WorkWatch PC is started using the explicit HTTPS LAN launcher, it listens for a small UDP discovery request on port 5081. The TV app's **Scan local network** button broadcasts that request and lists responding WorkWatch servers. Selecting one fills in its HTTPS address; the user still enters the one-time pairing code.
+
+Discovery returns only the server's HTTPS URL and display name. It does not provide authentication or bypass certificate checks. Pairing, heartbeats, and file transfers continue over HTTPS using the Android platform trust store. Discovery is disabled for the default loopback-only server and for LAN configurations without a non-loopback host name. The LAN launcher adds a UDP 5081 firewall rule limited to the local subnet on Domain/Private profiles.
 
 ## File transfer
 
