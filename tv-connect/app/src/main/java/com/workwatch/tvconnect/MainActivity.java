@@ -354,6 +354,13 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refreshControlPermissionStatus();
+        // If the TV owner opened Android settings to enable Accessibility,
+        // resume the same pending consent prompt when they return.
+        if (pendingControlSessionId != null && isAccessibilityServiceEnabled() && !controlPromptVisible) {
+            String id = pendingControlSessionId;
+            String token = pendingControlToken;
+            if (token != null) showTvControlPrompt(id, token);
+        }
     }
 
     private void refreshControlPermissionStatus() {
