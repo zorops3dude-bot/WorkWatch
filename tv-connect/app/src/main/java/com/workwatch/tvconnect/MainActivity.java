@@ -8,7 +8,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.content.Intent;
 import android.net.Uri;
-import android.provider.Settings;
+import android.provider.Settings;\nimport android.provider.Settings.Secure;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.security.keystore.KeyGenParameterSpec;
@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
     private volatile String pairedToken;
     private EditText serverInput;
     private EditText codeInput;
-    private TextView status;
+    private TextView status;\n    private TextView controlStatus;
     private Button pairButton;
     private Button discoverButton;
     private LinearLayout discoveryResults;
@@ -322,7 +322,7 @@ public final class MainActivity extends Activity {
     }
 
     // Heartbeats run only while this companion app is open on the TV.
-    private void startHeartbeat() {
+    @Override protected void onResume() {\n        super.onResume();\n        refreshControlPermissionStatus();\n    }\n\n    private void refreshControlPermissionStatus() {\n        if (controlStatus == null) return;\n        boolean enabled = TvRemoteAccessibilityService.isConnected() || isAccessibilityServiceEnabled();\n        controlStatus.setText(enabled\n                ? "Enabled · Remote actions will still require approval for each session"\n                : "Not enabled · No remote control is possible");\n    }\n\n    private boolean isAccessibilityServiceEnabled() {\n        String expected = getPackageName() + "/" + TvRemoteAccessibilityService.class.getName();\n        String enabled = Secure.getString(getContentResolver(), Secure.ENABLED_ACCESSIBILITY_SERVICES);\n        return enabled != null && java.util.Arrays.stream(enabled.split(":"))\n                .anyMatch(item -> item.equalsIgnoreCase(expected));\n    }\n\n    private void startHeartbeat() {
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         heartbeatExecutor = Executors.newSingleThreadScheduledExecutor();
         heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); pollScreenShareRequest(); }, 0, 20, TimeUnit.SECONDS);
