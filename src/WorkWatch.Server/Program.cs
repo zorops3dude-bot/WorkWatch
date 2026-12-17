@@ -338,10 +338,15 @@ if (lanMode)
             !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
             !host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase));
     if (string.IsNullOrWhiteSpace(discoveryHost))
-        throw new InvalidOperationException("LAN discovery requires a DNS host name in WorkWatch__LanHostNames.");
-    var discovery = new WorkWatch.Server.Security.TvDiscoveryService(
-        discoveryHost, app.Services.GetRequiredService<ILogger<WorkWatch.Server.Security.TvDiscoveryService>>());
-    _ = Task.Run(() => discovery.RunAsync(app.Lifetime.ApplicationStopping));
+    {
+        app.Logger.LogInformation("TV discovery is disabled because this LAN configuration has no non-loopback host name.");
+    }
+    else
+    {
+        var discovery = new WorkWatch.Server.Security.TvDiscoveryService(
+            discoveryHost, app.Services.GetRequiredService<ILogger<WorkWatch.Server.Security.TvDiscoveryService>>());
+        _ = Task.Run(() => discovery.RunAsync(app.Lifetime.ApplicationStopping));
+    }
 }
 
 // Reject unexpected Host headers to reduce DNS-rebinding risk. The service is
