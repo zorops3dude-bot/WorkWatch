@@ -1,6 +1,8 @@
 package com.workwatch.tvconnect;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -69,6 +71,10 @@ public final class MainActivity extends Activity {
     private LinearLayout discoveryResults;
     private LinearLayout receivedFiles;
     private final Set<String> downloadedTransferIds = new HashSet<>();
+    private static final int SCREEN_CAPTURE_REQUEST = 4201;
+    private volatile String pendingScreenSessionId;
+    private volatile String pendingScreenToken;
+    private boolean screenPromptVisible;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -319,7 +325,119 @@ public final class MainActivity extends Activity {
     private void startHeartbeat() {
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         heartbeatExecutor = Executors.newSingleThreadScheduledExecutor();
-        heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); }, 0, 20, TimeUnit.SECONDS);
+        heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); pollScreenShareRequest(); }, 0, 20, TimeUnit.SECONDS);
+    }
+
+    // A TV owner must approve the request, then approve Android's own capture dialog.
+    private void pollScreenShareRequest() {
+        if (pairedServer == null || pairedToken == null || screenPromptVisible) return;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(pairedServer + "/api/screen-share/device/pending").openConnection();
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            int code = connection.getResponseCode();
+            if (code == 204) { pendingScreenSessionId = null; pendingScreenToken = null; return; }
+            if (code < 200 || code >= 300) return;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONObject request = new JSONObject(body.toString());
+            String sessionId = request.getString("sessionId");
+            String sessionToken = request.getString("sessionToken");
+            if (sessionId.equals(pendingScreenSessionId)) return;
+            pendingScreenSessionId = sessionId;
+            pendingScreenToken = sessionToken;
+            runOnUiThread(() -> showScreenSharePrompt(sessionId, sessionToken));
+        } catch (Exception ignored) {
+            // Poll again on the next heartbeat cycle.
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void showScreenSharePrompt(String sessionId, String sessionToken) {
+        if (isFinishing() || screenPromptVisible) return;
+        screenPromptVisible = true;
+        new AlertDialog.Builder(this)
+                .setTitle("WorkWatch screen-share request")
+                .setMessage("An administrator is requesting to view this TV screen. If you allow it, Android will show a second system permission prompt. Your screen is not shared unless you approve both prompts.")
+                .setCancelable(false)
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    status.setText("Waiting for Android screen-capture permission…");
+                    MediaProjectionManager manager = (MediaProjectionManager)
+                            getSystemService(MEDIA_PROJECTION_SERVICE);
+                    startActivityForResult(manager.createScreenCaptureIntent(), SCREEN_CAPTURE_REQUEST);
+                })
+                .setNegativeButton("Decline", (dialog, which) -> {
+                    screenPromptVisible = false;
+                    submitScreenDecision(sessionId, sessionToken, false, null, 0);
+                    status.setText("Screen-share request declined.");
+                })
+                .show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != SCREEN_CAPTURE_REQUEST) return;
+        screenPromptVisible = false;
+        String sessionId = pendingScreenSessionId;
+        String sessionToken = pendingScreenToken;
+        if (sessionId == null || sessionToken == null) {
+            status.setText("The screen-share request is no longer available.");
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
+            submitScreenDecision(sessionId, sessionToken, false, null, 0);
+            status.setText("Android screen capture was not allowed. Nothing was shared.");
+            return;
+        }
+        status.setText("Screen sharing approved. Starting secure live view…");
+        submitScreenDecision(sessionId, sessionToken, true, data, resultCode);
+    }
+
+    private void submitScreenDecision(String sessionId, String sessionToken,
+                                      boolean accept, Intent captureData, int resultCode) {
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("sessionToken", sessionToken);
+                body.put("accept", accept);
+                connection = (HttpURLConnection) new URL(pairedServer +
+                        "/api/screen-share/device/sessions/" + sessionId + "/decision").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(6000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream output = connection.getOutputStream()) { output.write(payload); }
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new Exception("Screen-share request expired or could not be approved.");
+                if (accept && captureData != null) {
+                    Intent service = new Intent(this, TvScreenCaptureService.class);
+                    service.putExtra(TvScreenCaptureService.EXTRA_SERVER, pairedServer);
+                    service.putExtra(TvScreenCaptureService.EXTRA_DEVICE_TOKEN, pairedToken);
+                    service.putExtra(TvScreenCaptureService.EXTRA_SESSION_ID, sessionId);
+                    service.putExtra(TvScreenCaptureService.EXTRA_SESSION_TOKEN, sessionToken);
+                    service.putExtra(TvScreenCaptureService.EXTRA_RESULT_CODE, resultCode);
+                    service.putExtra(TvScreenCaptureService.EXTRA_RESULT_DATA, captureData);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+                    else startService(service);
+                    runOnUiThread(() -> status.setText("LIVE · Your TV screen is being shared. Stop by closing this app or using Android's active screen-sharing controls."));
+                }
+            } catch (Exception ex) {
+                runOnUiThread(() -> status.setText(ex.getMessage() == null ? "Could not update screen-share approval." : ex.getMessage()));
+            } finally {
+                if (connection != null) connection.disconnect();
+                if (!accept) { pendingScreenSessionId = null; pendingScreenToken = null; }
+            }
+        });
     }
 
     private void pollTransfers() {
@@ -499,6 +617,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        try { stopService(new Intent(this, TvScreenCaptureService.class)); } catch (Exception ignored) { }
         executor.shutdownNow();
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         super.onDestroy();
