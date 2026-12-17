@@ -161,6 +161,7 @@ internal sealed class TrayStatusForm : Form
     private readonly string _configPath;
     private readonly HttpClient _http = new();
     private readonly NotifyIcon _trayIcon;
+    private readonly ToolStripMenuItem _stopSharingItem;
     private readonly Label _statusLabel;
     private readonly System.Windows.Forms.Timer _heartbeatTimer;
     private bool _checking;
@@ -190,7 +191,9 @@ internal sealed class TrayStatusForm : Form
         menu.Items.Add("Open WorkWatch", null, (_, _) => ShowWindow());
         menu.Items.Add("Check connection now", null, async (_, _) => await SendHeartbeatAsync());
         menu.Items.Add("Reconfigure this device...", null, (_, _) => ReconfigureDevice());
-        menu.Items.Add("Stop screen sharing", null, (_, _) => _screenShareService.Stop());
+        _stopSharingItem = new ToolStripMenuItem("Stop screen sharing") { Enabled = false };
+        _stopSharingItem.Click += (_, _) => _screenShareService.Stop();
+        menu.Items.Add(_stopSharingItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit WorkWatch", null, (_, _) => Close());
 
@@ -204,7 +207,7 @@ internal sealed class TrayStatusForm : Form
         _trayIcon.DoubleClick += (_, _) => ShowWindow();
 
         _heartbeatTimer = new System.Windows.Forms.Timer { Interval = 15_000 };
-        _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus);
+        _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus, SetSharing);
         _heartbeatTimer.Tick += async (_, _) => await SendHeartbeatAsync();
         Shown += async (_, _) =>
         {
@@ -238,7 +241,7 @@ internal sealed class TrayStatusForm : Form
             // Recreate the screen-sharing poller so it uses the newly saved
             // server URL and device token after reconfiguration or token rotation.
             _screenShareService.Dispose();
-            _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus);
+            _screenShareService = new ScreenShareService(_serverUri, _deviceToken, _http, this, SetStatus, SetSharing);
             _screenShareService.Start();
 
             SetStatus("Configuration saved — checking connection...", false);
@@ -249,6 +252,14 @@ internal sealed class TrayStatusForm : Form
             MessageBox.Show("Could not save WorkWatch configuration: " + ex.Message,
                 "WorkWatch", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private void SetSharing(bool active)
+    {
+        if (IsDisposed) return;
+        _stopSharingItem.Enabled = active;
+        _trayIcon.Icon = active ? SystemIcons.Warning : SystemIcons.Application;
+        _trayIcon.Text = active ? "WorkWatch - SCREEN SHARING ACTIVE" : "WorkWatch - connected";
     }
 
     private void ShowWindow()
