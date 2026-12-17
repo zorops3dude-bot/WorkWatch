@@ -65,6 +65,7 @@ function showDashboard(user){
  dashboardContent.hidden=false;
  document.getElementById('lock').hidden=false;
  document.getElementById('refresh').hidden=false;
+ document.getElementById('tvConnectPanel').hidden=currentRole!=='Administrator';
  message.textContent='Signed in as '+safeText(user.username)+' · '+safeText(user.role);
  resetInactivityTimer();
  if(refreshTimer)clearInterval(refreshTimer);
@@ -168,6 +169,22 @@ async function signOut(automatic=false){
  }catch{}
  await showSignedOut(automatic?'Dashboard automatically locked after 15 minutes of inactivity.':'You have signed out.');
 }
+document.getElementById('createTvPairingCode').addEventListener('click',async()=>{
+ const output=document.getElementById('tvPairingResult');
+ const button=document.getElementById('createTvPairingCode');
+ button.disabled=true;output.textContent='Generating a one-time code…';
+ try{
+  const response=await adminFetch('/api/tv-connect/pairing-codes',{method:'POST'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Could not create a pairing code ('+response.status+').');
+  output.replaceChildren();
+  const label=document.createElement('p');label.textContent='Enter this code in WorkWatch TV Connect on your TV:';
+  const code=document.createElement('strong');code.className='tv-pairing-code';code.textContent=data.code;
+  const expiry=document.createElement('p');expiry.textContent='Expires: '+new Date(data.expiresUtc).toLocaleTimeString();
+  output.append(label,code,expiry);
+ }catch(error){output.textContent=error.message;}
+ finally{button.disabled=false;}
+});
 document.getElementById('lock').addEventListener('click',()=>signOut(false));
 
 
