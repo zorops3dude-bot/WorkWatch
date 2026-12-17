@@ -19,10 +19,6 @@ This is the Android TV companion module in the WorkWatch repository. The initial
 - PC mouse/keyboard control of the TV.
 - Background heartbeats when the companion app is closed.
 - Physical-device compatibility testing on the AGT419.
-- Live TV screen viewing.
-- PC mouse/keyboard control of the TV.
-- Background heartbeats when the companion app is closed.
-- Physical-device compatibility testing on the AGT419.
 
 These are separate milestones. A successful CI build proves compilation and automated checks only; it does not prove that pairing, file opening, APK handling, or remote features work on the physical TV.
 
@@ -35,7 +31,7 @@ The build uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35, 
 ## Pairing and network requirements
 
 1. An Administrator signs in to WorkWatch and generates a one-time TV pairing code.
-2. On the TV, open WorkWatch TV Connect and enter the WorkWatch HTTPS LAN address and the code.
+2. On the TV, open WorkWatch TV Connect and select **Scan local network**. Choose the WorkWatch PC it finds, or enter its HTTPS LAN address manually. Then enter the one-time code.
 3. The server redeems the code once, creates a TV device record, and returns a random bearer token.
 4. The companion encrypts the token with Android Keystore and sends authenticated heartbeats while it remains open.
 
