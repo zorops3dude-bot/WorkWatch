@@ -1,38 +1,45 @@
 # WorkWatch TV Connect Android app
 
-This directory contains the first Android TV companion-app foundation for the Ematic AGT419 (Android 10).
+This is the Android TV companion module in the WorkWatch repository. The initial target device is the Ematic AGT419. The companion app is a separate Android installation, managed through the WorkWatch PC dashboard.
 
-## Current state
+## Implemented in code
 
-- Native Android application module is scaffolded.
-- Leanback launcher entry point is present so the app can appear in the Android TV app launcher.
-- The initial screen reports the model and Android release at runtime.
-- Administrator-issued, eight-digit, single-use pairing codes are implemented in the WorkWatch server. Codes expire after five minutes.
-- The TV companion has an HTTPS pairing form and stores its returned device token encrypted with Android Keystore.
-- Once paired, the app sends a heartbeat every 20 seconds while the app remains open, so the TV can appear in the WorkWatch device list.
-- File transfer, APK receiving, remote input, and screen sharing are not implemented yet.
+- Android TV Leanback launcher entry point and pairing screen.
+- Administrator-issued, eight-digit, single-use pairing codes; each code expires after five minutes.
+- HTTPS-only pairing. The TV token is encrypted using Android Keystore AES-GCM.
+- Authenticated heartbeat and transfer polling every 20 seconds while the app is open. There is no always-on background service yet.
+- PC-to-TV transfer queue with a 100 MB per-file limit, at most 10 pending files per TV, and a 24-hour expiry.
+- Received files are downloaded into the app's private external-files Downloads directory and presented in the app.
+- The app hands ordinary files to Android's file-opening intent. APKs are handed to Android's package installer; the user must complete Android's normal confirmation. WorkWatch does not silently install APKs.
+- Server transfer metadata is currently held in memory; queued file bytes are stored under the server's private data directory. A server restart clears the in-memory queue metadata, so do not treat the first transfer milestone as durable storage.
+
+## Not implemented yet
+
+- Automatic discovery of the WorkWatch server.
+- Live TV screen viewing.
+- PC mouse/keyboard control of the TV.
+- Background heartbeats when the companion app is closed.
+- Physical-device compatibility testing on the AGT419.
+
+These are separate milestones. A successful CI build proves compilation and automated checks only; it does not prove that pairing, file opening, APK handling, or remote features work on the physical TV.
 
 ## Build
 
-The GitHub Actions workflow `.github/workflows/tv-connect-android.yml` builds a debug APK and publishes it as the `WorkWatch-TV-Connect-debug` artifact when the workflow runs.
+The GitHub Actions workflow `.github/workflows/tv-connect-android.yml` builds a debug APK and uploads it as `WorkWatch-TV-Connect-debug`.
 
-The build uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35, and minimum SDK 23. The app targets SDK 29 initially to match the Android 10 test target; target SDK and permission behaviour must be reviewed before a release build.
+The build uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, compile SDK 35, and minimum SDK 23. The app currently targets SDK 29. Target SDK, permissions, and Android TV firmware compatibility must be reviewed before a release build.
 
-## Next implementation steps
+## Pairing and network requirements
 
-1. Add authenticated TV pairing with one-time codes and revocation.
-2. Add a bounded file-receive flow and Android's system document/package installer handoff.
-3. Add explicitly approved remote-control support where the AGT419 firmware permits it.
-4. Add Android MediaProjection screen capture with visible system consent and a persistent sharing indicator.
-
-## Pairing protocol (first milestone)
-
-1. An Administrator signs into WorkWatch and selects **Generate TV pairing code** in the TV Connect panel.
-2. The code is valid for five minutes and can be redeemed once.
-3. On the TV, open WorkWatch TV Connect, enter the WorkWatch HTTPS LAN address and the code, then select Pair.
-4. The server creates a normal WorkWatch device record for the TV and returns a random bearer token once.
-5. The TV companion encrypts that token with an Android Keystore AES-GCM key and sends an authenticated heartbeat every 20 seconds while the app is open.
+1. An Administrator signs in to WorkWatch and generates a one-time TV pairing code.
+2. On the TV, open WorkWatch TV Connect and enter the WorkWatch HTTPS LAN address and the code.
+3. The server redeems the code once, creates a TV device record, and returns a random bearer token.
+4. The companion encrypts the token with Android Keystore and sends authenticated heartbeats while it remains open.
 
 The default WorkWatch server binds to loopback only. The TV cannot connect until an Administrator deliberately enables the documented trusted HTTPS LAN mode and the TV trusts the configured certificate. Do not use plain HTTP, router port forwarding, or an internet-facing listener as a workaround.
 
-A successful CI build is not proof of compatibility with the physical AGT419. Install and test on the user's device before describing any feature as working.
+## File transfer
+
+An Administrator selects a paired TV in the PC dashboard, chooses a file, and sends it to the TV. The companion polls for queued transfers while open, downloads each file, and acknowledges it. The server deletes the file after acknowledgement or expiry. Acknowledgement currently happens after download; if opening the file fails afterward, send it again from the PC.
+
+Files are limited to 100 MB each, with no more than 10 pending transfers per TV. The TV must be paired and the companion app must be open and connected. APK installation always requires the Android system installer and the user's confirmation.
