@@ -1,6 +1,7 @@
 let csrf='';
 let refreshTimer=null;
 const sessions=new Map();
+const controlSessions=new Map();
 const objectUrls=new Map();
 const grid=document.getElementById('tvGrid');
 const message=document.getElementById('tvMessage');
@@ -77,8 +78,88 @@ function deviceTile(d){
  request.addEventListener('click',()=>requestView(d,status,img,request));
  const stop=document.createElement('button');stop.type='button';stop.className='secondary';stop.textContent='Stop viewing';stop.hidden=true;
  stop.addEventListener('click',()=>stopView(d.id,status,img,request,stop));
- actions.append(request,stop);card.append(title,status,img,actions);
+ const controlRequest=document.createElement('button');controlRequest.type='button';controlRequest.className='secondary';controlRequest.textContent='Request TV control';controlRequest.disabled=!d.online||controlSessions.has(d.id);
+ controlRequest.addEventListener('click',()=>requestControl(d,status,controlRequest,panel));
+ actions.append(request,stop,controlRequest);
+ const panel=document.createElement('section');panel.className='tv-control-panel';panel.hidden=true;
+ card.append(title,status,img,actions,panel);
+ const existing=controlSessions.get(d.id);
+ if(existing){
+  controlRequest.disabled=true;
+  panel.hidden=existing.status!=='Active';
+  if(existing.status==='Active')buildControlPanel(d.id,panel,status);
+  else status.textContent='Waiting for TV owner to approve remote control…';
+ }
  return card;
+}
+function buildControlPanel(deviceId,panel,status){
+ panel.replaceChildren();
+ const heading=document.createElement('h3');heading.textContent='TV touchpad';
+ const hint=document.createElement('p');hint.className='tv-control-hint';hint.textContent='Click to tap. Drag to swipe. The TV owner can stop this session at any time.';
+ const pad=document.createElement('div');pad.className='tv-touchpad';pad.setAttribute('role','application');pad.setAttribute('aria-label','TV remote touchpad');
+ let origin=null;
+ const point=(event)=>{const r=pad.getBoundingClientRect();return{x:Math.max(0,Math.min(1000,Math.round((event.clientX-r.left)/r.width*1000))),y:Math.max(0,Math.min(1000,Math.round((event.clientY-r.top)/r.height*1000)))};};
+ pad.addEventListener('pointerdown',event=>{if(event.button!==0)return;origin={...point(event),time:Date.now()};pad.setPointerCapture(event.pointerId);});
+ pad.addEventListener('pointerup',event=>{
+  if(!origin)return;const finish=point(event);const begin=origin;origin=null;
+  const distance=Math.hypot(finish.x-begin.x,finish.y-begin.y);
+  if(distance<35)sendControlCommand(deviceId,{action:'tap',x:begin.x,y:begin.y});
+  else sendControlCommand(deviceId,{action:'swipe',x:begin.x,y:begin.y,endX:finish.x,endY:finish.y,durationMs:Math.max(120,Math.min(1500,Date.now()-begin.time))});
+ });
+ pad.addEventListener('pointercancel',()=>{origin=null;});
+ const buttons=document.createElement('div');buttons.className='tv-control-buttons';
+ const back=document.createElement('button');back.type='button';back.textContent='Back';back.addEventListener('click',()=>sendControlCommand(deviceId,{action:'back'}));
+ const home=document.createElement('button');home.type='button';home.textContent='Home';home.className='secondary';home.addEventListener('click',()=>sendControlCommand(deviceId,{action:'home'}));
+ buttons.append(back,home);
+ const entry=document.createElement('input');entry.type='text';entry.maxLength=500;entry.placeholder='Type into the focused TV field';entry.setAttribute('aria-label','Text to send to TV');
+ const send=document.createElement('button');send.type='button';send.textContent='Send text';send.addEventListener('click',()=>{if(entry.value)sendControlCommand(deviceId,{action:'text',text:entry.value});});
+ const stop=document.createElement('button');stop.type='button';stop.className='secondary';stop.textContent='Stop remote control';stop.addEventListener('click',()=>stopControl(deviceId,status,panel));
+ const hintStatus=document.createElement('p');hintStatus.className='tv-control-hint';hintStatus.textContent='Commands are sent only during this approved, temporary session.';
+ panel.append(heading,hint,pad,buttons,entry,send,stop,hintStatus);
+}
+async function requestControl(d,status,button,panel){
+ button.disabled=true;status.textContent='Requesting TV control approval…';
+ try{
+  const r=await api('/api/tv-control/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId:d.id})});
+  const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'Could not request TV control ('+r.status+').');
+  const session={id:data.id,status:'Pending',timer:null};controlSessions.set(d.id,session);
+  status.textContent='Waiting for someone at the TV to approve…';
+  session.timer=setInterval(()=>pollControlSession(d.id,status,button,panel),1000);
+  await pollControlSession(d.id,status,button,panel);
+ }catch(e){status.textContent=e.message;button.disabled=false;}
+}
+async function pollControlSession(deviceId,status,button,panel){
+ const session=controlSessions.get(deviceId);if(!session)return;
+ try{
+  const r=await api('/api/tv-control/sessions/'+encodeURIComponent(session.id));
+  if(!r.ok)throw new Error('TV control session is unavailable.');
+  const data=await r.json();session.status=data.status;
+  if(data.status==='Pending'){status.textContent='Waiting for TV owner approval…';return;}
+  if(data.status==='Active'){
+   status.textContent='REMOTE CONTROL ACTIVE · TV owner approved';
+   if(panel.hidden){panel.hidden=false;buildControlPanel(deviceId,panel,status);}
+   return;
+  }
+  status.textContent='TV control '+String(data.status).toLowerCase()+'.';
+  clearInterval(session.timer);controlSessions.delete(deviceId);panel.hidden=true;button.disabled=false;
+ }catch(e){
+  status.textContent=e.message;clearInterval(session.timer);controlSessions.delete(deviceId);panel.hidden=true;button.disabled=false;
+ }
+}
+async function sendControlCommand(deviceId,command){
+ const session=controlSessions.get(deviceId);if(!session||session.status!=='Active')return;
+ try{
+  const r=await api('/api/tv-control/sessions/'+encodeURIComponent(session.id)+'/commands',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...command,x:command.x??0,y:command.y??0,endX:command.endX??0,endY:command.endY??0,durationMs:command.durationMs??0,text:command.text??null})});
+  if(!r.ok){const data=await r.json().catch(()=>({}));message.textContent=data.error||'TV command could not be sent.';}
+ }catch{message.textContent='Could not reach the WorkWatch server.';}
+}
+async function stopControl(deviceId,status,panel){
+ const session=controlSessions.get(deviceId);if(!session)return;
+ clearInterval(session.timer);
+ try{await api('/api/tv-control/sessions/'+encodeURIComponent(session.id)+'/stop',{method:'POST'});}catch{}
+ controlSessions.delete(deviceId);panel.hidden=true;
+ const button=panel.parentElement.querySelectorAll('.tv-actions button')[2];if(button)button.disabled=false;
+ status.textContent='TV remote control stopped.';
 }
 async function loadDevices(){
  if(!csrf)return;
@@ -86,9 +167,19 @@ async function loadDevices(){
   const r=await api('/api/devices');if(!r.ok)throw new Error('Device list unavailable ('+r.status+').');
   const devices=await r.json();
   for(const s of sessions.values()){if(s.timer)clearInterval(s.timer);s.timer=null;}
+  for(const s of controlSessions.values()){if(s.timer)clearInterval(s.timer);s.timer=null;}
   grid.replaceChildren();
   if(!devices.length){grid.innerHTML='<div class="tv-empty">No registered devices yet.</div>';return;}
   devices.forEach(d=>grid.append(deviceTile(d)));
+  for(const [id,s] of controlSessions){
+   const card=grid.querySelector('[data-device="'+CSS.escape(id)+'"]');
+   if(!card)continue;
+   const status=card.querySelector('.tv-status'),panel=card.querySelector('.tv-control-panel'),button=card.querySelectorAll('.tv-actions button')[2];
+   button.disabled=true;
+   if(s.status==='Active'){panel.hidden=false;status.textContent='REMOTE CONTROL ACTIVE · TV owner approved';buildControlPanel(id,panel,status);}
+   else status.textContent='Waiting for TV owner approval…';
+   s.timer=setInterval(()=>pollControlSession(id,status,button,panel),1000);
+  }
   for(const [id,s] of sessions){
    const card=grid.querySelector('[data-device="'+CSS.escape(id)+'"]');
    if(!card){continue;}
