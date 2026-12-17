@@ -896,7 +896,7 @@ app.MapPost("/api/tv-control/device/sessions/{id}/commands/{commandId}/complete"
     if (deviceId is null) return Results.Unauthorized();
     var token = request.Headers["X-WorkWatch-Control-Token"].ToString();
     return tvControlCoordinator.Acknowledge(id, deviceId, token, commandId)
-        ? Results.NoContent() : Results.Conflict();
+        ? (IResult)Results.NoContent() : Results.Conflict();
 }).RequireRateLimiting("device");
 
 app.MapPost("/api/tv-control/device/sessions/{id}/stop", async (string id, HttpRequest request) =>
