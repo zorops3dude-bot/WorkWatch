@@ -30,6 +30,21 @@ try {
     $env:WorkWatch__LanCertificatePath = $pfxPath
     $env:WorkWatch__LanCertificatePassword = $password
     $env:WorkWatch__LanHostNames = ($hostNames -join ",")
+
+    $ruleName = "WorkWatch TV Discovery (UDP 5081)"
+    if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+        $ruleParameters = @{
+            DisplayName = $ruleName
+            Direction = "Inbound"
+            Action = "Allow"
+            Protocol = "UDP"
+            LocalPort = 5081
+            RemoteAddress = "LocalSubnet"
+            Profile = @("Domain", "Private")
+            Program = $serverExe
+        }
+        New-NetFirewallRule @ruleParameters | Out-Null
+    }
     $env:WorkWatch__DatabasePath = Join-Path $env:LOCALAPPDATA "WorkWatch\workwatch.db"
 
     Write-Host ""
