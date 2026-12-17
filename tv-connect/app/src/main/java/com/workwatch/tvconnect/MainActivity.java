@@ -514,34 +514,41 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < commands.length(); i++) {
                 JSONObject command = commands.getJSONObject(i);
                 String commandId = command.getString("id");
-                // The server retains a command until its acknowledgement arrives. Remember
-                // executed IDs so a lost acknowledgement never repeats a tap or key action.
-                if (!processedControlCommandIds.add(commandId)) {
+                // The server retains a command until its acknowledgement arrives. If
+                // an executed command's acknowledgement is lost, retry only the ack.
+                if (processedControlCommandIds.contains(commandId)) {
                     acknowledgeTvCommand(id, token, commandId);
                     continue;
                 }
                 String action = command.getString("action");
+                boolean executed;
                 switch (action) {
                     case "tap":
-                        TvRemoteAccessibilityService.tapNormalized(command.optInt("x"), command.optInt("y"));
+                        executed = TvRemoteAccessibilityService.tapNormalized(command.optInt("x"), command.optInt("y"));
                         break;
                     case "swipe":
-                        TvRemoteAccessibilityService.swipeNormalized(command.optInt("x"), command.optInt("y"),
+                        executed = TvRemoteAccessibilityService.swipeNormalized(command.optInt("x"), command.optInt("y"),
                                 command.optInt("endX"), command.optInt("endY"), command.optLong("durationMs", 350));
                         break;
                     case "back":
-                        TvRemoteAccessibilityService.back();
+                        executed = TvRemoteAccessibilityService.back();
                         break;
                     case "home":
-                        TvRemoteAccessibilityService.home();
+                        executed = TvRemoteAccessibilityService.home();
                         break;
                     case "text":
-                        TvRemoteAccessibilityService.setFocusedText(command.optString("text", ""));
+                        executed = TvRemoteAccessibilityService.setFocusedText(command.optString("text", ""));
                         break;
                     default:
+                        executed = false;
                         break;
                 }
-                acknowledgeTvCommand(id, token, commandId);
+                // Do not acknowledge a command that Android could not execute.
+                // It remains available for retry and expires on the server after 15 seconds.
+                if (executed) {
+                    processedControlCommandIds.add(commandId);
+                    acknowledgeTvCommand(id, token, commandId);
+                }
             }
         } catch (Exception ignored) {
             // Temporary network errors are retried; commands expire server-side after 15 seconds.
