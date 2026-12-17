@@ -3,6 +3,10 @@ package com.workwatch.tvconnect;
 import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.Settings;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.security.keystore.KeyGenParameterSpec;
@@ -15,6 +19,13 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.core.content.FileProvider;
+import org.json.JSONArray;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.HashSet;
+import java.util.Set;
+import android.webkit.MimeTypeMap;
 
 import org.json.JSONObject;
 
@@ -50,6 +61,8 @@ public final class MainActivity extends Activity {
     private EditText codeInput;
     private TextView status;
     private Button pairButton;
+    private LinearLayout receivedFiles;
+    private final Set<String> downloadedTransferIds = new HashSet<>();
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -90,7 +103,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setGravity(Gravity.TOP);
         root.setPadding(dp(48), dp(24), dp(48), dp(24));
         root.setBackgroundColor(Color.rgb(16, 19, 29));
 
@@ -123,6 +136,14 @@ public final class MainActivity extends Activity {
         addGap(root, 18);
         root.addView(text("Device: " + Build.MODEL + "  ·  Android " + Build.VERSION.RELEASE,
                 13, Color.rgb(130, 142, 170), false));
+
+        addGap(root, 24);
+        root.addView(text("Files received from your PC", 20, Color.WHITE, true));
+        addGap(root, 8);
+        receivedFiles = new LinearLayout(this);
+        receivedFiles.setOrientation(LinearLayout.VERTICAL);
+        root.addView(receivedFiles, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
         String savedToken = loadToken();
@@ -221,7 +242,124 @@ public final class MainActivity extends Activity {
     private void startHeartbeat() {
         if (heartbeatExecutor != null) heartbeatExecutor.shutdownNow();
         heartbeatExecutor = Executors.newSingleThreadScheduledExecutor();
-        heartbeatExecutor.scheduleAtFixedRate(this::sendHeartbeat, 0, 20, TimeUnit.SECONDS);
+        heartbeatExecutor.scheduleAtFixedRate(() -> { sendHeartbeat(); pollTransfers(); }, 0, 20, TimeUnit.SECONDS);
+    }
+
+    private void pollTransfers() {
+        if (pairedServer == null || pairedToken == null) return;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(pairedServer + "/api/tv-connect/device/transfers").openConnection();
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(10000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            int code = connection.getResponseCode();
+            if (code == 401) throw new Exception("TV pairing was revoked. Pair this TV again.");
+            if (code < 200 || code >= 300) throw new Exception("Transfer list unavailable (HTTP " + code + ").");
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONArray transfers = new JSONArray(body.toString());
+            for (int i = 0; i < transfers.length(); i++) {
+                JSONObject transfer = transfers.getJSONObject(i);
+                String id = transfer.getString("id");
+                if (!downloadedTransferIds.contains(id)) downloadTransfer(id, transfer.optString("fileName", "received-file"));
+            }
+        } catch (Exception ex) {
+            // The heartbeat status is the primary connection indicator. Transfer polling
+            // failures are retried on the next scheduled cycle.
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void downloadTransfer(String id, String originalName) {
+        HttpURLConnection connection = null;
+        File outputFile = null;
+        try {
+            String encodedId = java.net.URLEncoder.encode(id, "UTF-8");
+            connection = (HttpURLConnection) new URL(pairedServer +
+                    "/api/tv-connect/device/transfers/" + encodedId + "/download").openConnection();
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(30000);
+            connection.setRequestProperty("Authorization", "Bearer " + pairedToken);
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("Download failed (HTTP " + code + ").");
+
+            File folder = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (folder == null) throw new Exception("TV storage is unavailable.");
+            if (!folder.exists() && !folder.mkdirs()) throw new Exception("Could not create the downloads folder.");
+            String safeName = new File(originalName.replace('\\\\', '/')).getName().replaceAll("[^A-Za-z0-9._ -]", "_");
+            if (safeName.isEmpty() || safeName.equals(".") || safeName.equals("..")) safeName = "received-file";
+            outputFile = new File(folder, System.currentTimeMillis() + "_" + safeName);
+            try (InputStream input = connection.getInputStream();
+                 FileOutputStream output = new FileOutputStream(outputFile)) {
+                byte[] buffer = new byte[32768]; int count; long total = 0;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > 100L * 1024 * 1024) throw new Exception("File exceeds the 100 MB transfer limit.");
+                    output.write(buffer, 0, count);
+                }
+            }
+
+            HttpURLConnection complete = null;
+            try {
+                complete = (HttpURLConnection) new URL(pairedServer +
+                        "/api/tv-connect/device/transfers/" + encodedId + "/complete").openConnection();
+                complete.setRequestMethod("POST");
+                complete.setConnectTimeout(6000);
+                complete.setReadTimeout(6000);
+                complete.setRequestProperty("Authorization", "Bearer " + pairedToken);
+                if (complete.getResponseCode() < 200 || complete.getResponseCode() >= 300)
+                    throw new Exception("Downloaded, but server acknowledgement failed.");
+            } finally {
+                if (complete != null) complete.disconnect();
+            }
+
+            downloadedTransferIds.add(id);
+            final File received = outputFile;
+            runOnUiThread(() -> addReceivedFile(received));
+        } catch (Exception ex) {
+            if (outputFile != null && outputFile.exists()) outputFile.delete();
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void addReceivedFile(File file) {
+        Button item = new Button(this);
+        item.setText("Open · " + file.getName());
+        item.setTextSize(14);
+        item.setOnClickListener(v -> openReceivedFile(file));
+        receivedFiles.addView(item, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+    }
+
+    private void openReceivedFile(File file) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", file);
+            String extension = "";
+            int dot = file.getName().lastIndexOf('.');
+            if (dot >= 0) extension = file.getName().substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+            if ("apk".equals(extension) && Build.VERSION.SDK_INT >= 26 &&
+                    !getPackageManager().canRequestPackageInstalls()) {
+                status.setText("Allow WorkWatch TV Connect to install APKs in Android settings, then select the APK again. Android will still ask you to confirm installation.");
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+                return;
+            }
+            String mime = "apk".equals(extension) ? "application/vnd.android.package-archive" :
+                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            if (mime == null) mime = "application/octet-stream";
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, mime);
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(view, "Open received file"));
+        } catch (Exception ex) {
+            status.setText("No compatible app could open this file: " + ex.getMessage());
+        }
     }
 
     private void sendHeartbeat() {
