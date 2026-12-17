@@ -12,19 +12,21 @@ internal sealed class ScreenShareService : IDisposable
     private readonly HttpClient _http;
     private readonly Form _owner;
     private readonly Action<string, bool> _setStatus;
+    private readonly Action<bool> _setSharing;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 3_000 };
     private readonly HashSet<string> _handled = new(StringComparer.Ordinal);
     private CancellationTokenSource? _active;
     private bool _polling;
 
     public ScreenShareService(Uri serverUri, string deviceToken, HttpClient http,
-        Form owner, Action<string, bool> setStatus)
+        Form owner, Action<string, bool> setStatus, Action<bool> setSharing)
     {
         _serverUri = serverUri;
         _deviceToken = deviceToken;
         _http = http;
         _owner = owner;
         _setStatus = setStatus;
+        _setSharing = setSharing;
         _timer.Tick += async (_, _) => await PollAsync();
     }
 
@@ -92,9 +94,7 @@ internal sealed class ScreenShareService : IDisposable
 
     private async Task StreamAsync(PendingScreenShare pending, CancellationToken cancellationToken)
     {
-        using var indicator = new ScreenShareIndicatorForm();
-        indicator.StopRequested += Stop;
-        indicator.Show(_owner);
+        _setSharing(true);
         _setStatus("Screen sharing active — the user has approved viewing.", true);
         var nextStatusCheck = DateTime.UtcNow;
 
@@ -146,7 +146,7 @@ internal sealed class ScreenShareService : IDisposable
                 using var ignored = await _http.SendAsync(stopRequest);
             }
             catch { }
-            indicator.CloseFromController();
+            _setSharing(false);
             if (!_owner.IsDisposed) _setStatus("Screen sharing ended.", true);
         }
     }
@@ -181,45 +181,3 @@ internal sealed class ScreenShareService : IDisposable
     private sealed record ScreenShareStatus(string Status);
 }
 
-internal sealed class ScreenShareIndicatorForm : Form
-{
-    private bool _stopRaised;
-    private bool _closingFromController;
-    public event Action? StopRequested;
-
-    public ScreenShareIndicatorForm()
-    {
-        Text = "WorkWatch - screen sharing active";
-        Width = 390;
-        Height = 145;
-        FormBorderStyle = FormBorderStyle.FixedToolWindow;
-        StartPosition = FormStartPosition.Manual;
-        TopMost = true;
-        ShowInTaskbar = true;
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1024, 768);
-        Location = new Point(Math.Max(area.Left, area.Right - Width - 20),
-            Math.Max(area.Top, area.Bottom - Height - 20));
-        Controls.Add(new Label
-        {
-            Left = 14, Top = 12, Width = 345, Height = 48,
-            Text = "Your screen is being shared with an authorised administrator.\r\nView-only · Not recorded."
-        });
-        var stop = new Button { Left = 14, Top = 68, Width = 345, Height = 30, Text = "STOP SCREEN SHARING" };
-        stop.Click += (_, _) => { RequestStop(); Close(); };
-        Controls.Add(stop);
-        FormClosing += (_, _) => { if (!_closingFromController) RequestStop(); };
-    }
-
-    private void RequestStop()
-    {
-        if (_stopRaised) return;
-        _stopRaised = true;
-        StopRequested?.Invoke();
-    }
-
-    public void CloseFromController()
-    {
-        _closingFromController = true;
-        if (!IsDisposed) Close();
-    }
-}
