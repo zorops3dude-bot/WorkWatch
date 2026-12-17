@@ -297,6 +297,8 @@ var adminAccountStore = new WorkWatch.Server.Security.AdminAccountStore(connecti
 var adminSessionStore = new WorkWatch.Server.Security.AdminSessionStore(connectionString);
 var screenShareCoordinator = new WorkWatch.Server.Security.ScreenShareCoordinator();
 var tvPairingCoordinator = new WorkWatch.Server.Security.TvPairingCoordinator();
+var transferRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "tv-transfers");
+var tvTransferCoordinator = new WorkWatch.Server.Security.TvTransferCoordinator(transferRoot);
 await adminAccountStore.InitializeAsync();
 await adminSessionStore.InitializeAsync();
 await adminSessionStore.DeleteExpiredAsync();
@@ -385,6 +387,12 @@ app.Use(async (context, next) =>
         if (bodyLimit is { IsReadOnly: false })
             bodyLimit.MaxRequestBodySize = ScreenShareCoordinator.MaximumFrameBytes;
     }
+    if (context.Request.Path.StartsWithSegments("/api/tv-connect/transfers"))
+    {
+        var bodyLimit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (bodyLimit is { IsReadOnly: false })
+            bodyLimit.MaxRequestBodySize = TvTransferCoordinator.MaximumFileBytes + 1024 * 1024;
+    }
     await next();
 });
 
@@ -395,7 +403,8 @@ app.Use(async (context, next) =>
                      path.StartsWithSegments("/api/audit") ||
                      path.StartsWithSegments("/api/admin-users") ||
                      path.StartsWithSegments("/api/screen-share/sessions") ||
-                     path.StartsWithSegments("/api/tv-connect/pairing-codes");
+                     path.StartsWithSegments("/api/tv-connect/pairing-codes") ||
+                     path.StartsWithSegments("/api/tv-connect/transfers");
     if (!isAdminApi)
     {
         await next();
@@ -419,7 +428,8 @@ app.Use(async (context, next) =>
 
     context.Items["WorkWatch.AdminAccount"] = account;
     if ((path.StartsWithSegments("/api/admin-users") || path.StartsWithSegments("/api/screen-share/sessions") ||
-         path.StartsWithSegments("/api/tv-connect/pairing-codes")) && account.Role != "Administrator")
+         path.StartsWithSegments("/api/tv-connect/pairing-codes") ||
+         path.StartsWithSegments("/api/tv-connect/transfers")) && account.Role != "Administrator")
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
@@ -640,6 +650,64 @@ app.MapPost("/api/tv-connect/pairing-codes", async (HttpRequest request) =>
     await RecordAuditAsync(connectionString, "tv_pairing_code_created", request);
     return Results.Ok(new { code = pairing.Code, expiresUtc = pairing.ExpiresUtc });
 }).RequireRateLimiting("admin");
+
+// PC-to-TV file transfer. Uploads are administrator-only, limited to 100 MB,
+// stored under generated names, and scoped to the paired TV device.
+app.MapPost("/api/tv-connect/transfers/{deviceId}", async (string deviceId, HttpRequest request) =>
+{
+    var deviceExists = await IsActiveDeviceAsync(deviceId, connectionString, request.HttpContext.RequestAborted);
+    if (!deviceExists)
+        return Results.NotFound(new { error = "The paired device was not found or has been revoked." });
+
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Upload a file using multipart/form-data." });
+
+    var form = await request.ReadFormAsync(request.HttpContext.RequestAborted);
+    var file = form.Files.GetFile("file");
+    if (file is null)
+        return Results.BadRequest(new { error = "Choose a file to send." });
+    try
+    {
+        var transfer = await tvTransferCoordinator.AddAsync(deviceId, file, request.HttpContext.RequestAborted);
+        await RecordAuditAsync(connectionString, "tv_file_queued", request, deviceId);
+        return Results.Created($"/api/tv-connect/transfers/{transfer.Id}", transfer);
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireRateLimiting("admin");
+
+app.MapGet("/api/tv-connect/device/transfers", async (HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    return deviceId is null
+        ? Results.Unauthorized()
+        : Results.Ok(tvTransferCoordinator.GetPending(deviceId));
+}).RequireRateLimiting("device");
+
+app.MapGet("/api/tv-connect/device/transfers/{transferId}/download", async (string transferId, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    var transfer = tvTransferCoordinator.OpenRead(deviceId, transferId);
+    if (transfer is null)
+        return Results.NotFound();
+    return Results.File(transfer.Value.Content, "application/octet-stream",
+        transfer.Value.Info.FileName, enableRangeProcessing: false);
+}).RequireRateLimiting("device");
+
+app.MapPost("/api/tv-connect/device/transfers/{transferId}/complete", async (string transferId, HttpRequest request) =>
+{
+    var deviceId = await GetActiveDeviceIdAsync(request, connectionString);
+    if (deviceId is null)
+        return Results.Unauthorized();
+    if (!tvTransferCoordinator.Complete(deviceId, transferId))
+        return Results.NotFound();
+    await RecordAuditAsync(connectionString, "tv_file_received", request, deviceId);
+    return Results.Ok(new { status = "received" });
+}).RequireRateLimiting("device");
 
 // The TV companion redeems the one-time code. The returned device token is shown
 // only once and must be stored by the companion using Android Keystore-backed storage.
@@ -1080,6 +1148,16 @@ static async Task RecordAuditAsync(
     insert.Parameters.AddWithValue("$sourceIp", request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
     insert.Parameters.AddWithValue("$targetDeviceId", (object?)targetDeviceId ?? DBNull.Value);
     await insert.ExecuteNonQueryAsync();
+}
+
+static async Task<bool> IsActiveDeviceAsync(string deviceId, string connectionString, CancellationToken cancellationToken)
+{
+    await using var db = new SqliteConnection(connectionString);
+    await db.OpenAsync(cancellationToken);
+    var query = db.CreateCommand();
+    query.CommandText = "SELECT COUNT(1) FROM Devices WHERE Id = $id AND IsRevoked = 0;";
+    query.Parameters.AddWithValue("$id", deviceId);
+    return Convert.ToInt64(await query.ExecuteScalarAsync(cancellationToken)) == 1;
 }
 
 static async Task<string?> GetActiveDeviceIdAsync(HttpRequest request, string connectionString)
