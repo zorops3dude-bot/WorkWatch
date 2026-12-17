@@ -34,6 +34,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -61,6 +65,8 @@ public final class MainActivity extends Activity {
     private EditText codeInput;
     private TextView status;
     private Button pairButton;
+    private Button discoverButton;
+    private LinearLayout discoveryResults;
     private LinearLayout receivedFiles;
     private final Set<String> downloadedTransferIds = new HashSet<>();
 
@@ -112,7 +118,18 @@ public final class MainActivity extends Activity {
         root.addView(text("Pair this TV with your WorkWatch dashboard", 17, Color.rgb(164, 175, 205), false));
         addGap(root, 24);
 
-        root.addView(text("WorkWatch HTTPS address", 15, Color.WHITE, true));
+        root.addView(text("Find your WorkWatch PC", 18, Color.WHITE, true));
+        discoverButton = new Button(this);
+        discoverButton.setText("Scan local network");
+        discoverButton.setOnClickListener(v -> discoverServers());
+        root.addView(discoverButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+        discoveryResults = new LinearLayout(this);
+        discoveryResults.setOrientation(LinearLayout.VERTICAL);
+        root.addView(discoveryResults, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addGap(root, 12);
+
+        root.addView(text("Or enter WorkWatch HTTPS address manually", 15, Color.WHITE, true));
         serverInput = field("https://workwatch-pc.local:5080", "");
         root.addView(serverInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
         addGap(root, 12);
@@ -157,6 +174,66 @@ public final class MainActivity extends Activity {
             pairButton.setText("Paired");
             startHeartbeat();
         }
+    }
+
+    // Discovery returns only a candidate URL. TLS certificate validation is
+    // still performed normally when the user pairs with the selected server.
+    private void discoverServers() {
+        discoverButton.setEnabled(false);
+        discoveryResults.removeAllViews();
+        status.setText("Scanning the local network for WorkWatch…");
+        executor.execute(() -> {
+            java.util.LinkedHashMap<String, String> found = new java.util.LinkedHashMap<>();
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.setBroadcast(true);
+                socket.setSoTimeout(500);
+                byte[] request = "WORKWATCH_DISCOVER_V1".getBytes(StandardCharsets.UTF_8);
+                socket.send(new DatagramPacket(request, request.length,
+                        InetAddress.getByName("255.255.255.255"), 5081));
+                long deadline = System.currentTimeMillis() + 4500;
+                byte[] buffer = new byte[2048];
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        DatagramPacket response = new DatagramPacket(buffer, buffer.length);
+                        socket.receive(response);
+                        JSONObject item = new JSONObject(new String(response.getData(), response.getOffset(),
+                                response.getLength(), StandardCharsets.UTF_8));
+                        if ("workwatch-tv".equals(item.optString("service")) && item.optInt("version") == 1) {
+                            String candidate = item.optString("httpsUrl");
+                            URL parsed = new URL(candidate);
+                            if ("https".equalsIgnoreCase(parsed.getProtocol()) &&
+                                    parsed.getUserInfo() == null && parsed.getQuery() == null && parsed.getRef() == null) {
+                                found.put(candidate, item.optString("serverName", response.getAddress().getHostAddress()));
+                            }
+                        }
+                    } catch (SocketTimeoutException timeout) {
+                        // Continue listening until the scan deadline.
+                    }
+                }
+            } catch (Exception ex) {
+                String message = ex.getMessage() == null ? "Network scan failed." : ex.getMessage();
+                runOnUiThread(() -> status.setText("Network scan failed: " + message));
+            }
+            runOnUiThread(() -> {
+                discoverButton.setEnabled(true);
+                discoveryResults.removeAllViews();
+                if (found.isEmpty()) {
+                    status.setText("No WorkWatch PC found. Check that the PC LAN server is running on the same network.");
+                } else {
+                    status.setText("Select your WorkWatch PC, then enter the pairing code.");
+                    for (java.util.Map.Entry<String, String> entry : found.entrySet()) {
+                        Button result = new Button(this);
+                        result.setText(entry.getValue() + " · " + entry.getKey());
+                        result.setOnClickListener(v -> {
+                            serverInput.setText(entry.getKey());
+                            status.setText("Server selected. Enter the 8-digit code from your PC.");
+                        });
+                        discoveryResults.addView(result, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+                    }
+                }
+            });
+        });
     }
 
     private void pair() {
